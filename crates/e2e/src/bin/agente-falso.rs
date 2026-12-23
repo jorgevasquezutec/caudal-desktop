@@ -109,6 +109,45 @@ fn categorize(caudal: &mut Caudal) {
     answer("Listo.");
 }
 
+/// Los cambios que entiende en el chat. `false` = no le pidieron ninguno.
+fn change(caudal: &mut Caudal, prompt: &str) -> bool {
+    let (note, question) = match prompt.strip_prefix("[Nota de Caudal") {
+        Some(rest) => rest.split_once("\n\n").expect("la pregunta va aparte"),
+        None => ("", prompt),
+    };
+    let amount = question.split_whitespace().find_map(|w| w.parse::<f64>().ok());
+    let spend = |caudal: &mut Caudal, amount: f64, who: &str| {
+        caudal.tool("registrar_movimiento", json!({"kind": "expense", "amount": amount, "counterparty": who, "category": "Transporte"}))
+    };
+    let find = |caudal: &mut Caudal, who: &str| -> Value {
+        caudal.tool("buscar_movimientos", json!({"search": who}))["movements"][0]["id"].clone()
+    };
+    if question.contains("en taxi") {
+        spend(caudal, amount.expect("monto"), "Taxi del parque");
+        answer("Un gasto de taxi, de hoy.");
+    } else if question.contains("fueron") {
+        // Corrige: retira lo anterior y pide lo correcto.
+        let old = note.split("pendingId ").nth(1).and_then(|t| t.split(')').next()).expect("lo pendiente viene en la nota");
+        caudal.tool("quitar_pendientes", json!({"ids": [old]}));
+        spend(caudal, amount.expect("monto"), "Taxi del parque");
+        answer("Corregido.");
+    } else if question.contains("la farmacia") {
+        let id = find(caudal, "FARMACIA SALUD");
+        caudal.tool("eliminar_movimientos", json!({"ids": [id]}));
+        answer("El pago de la farmacia.");
+    } else if question.contains("varias cosas") {
+        spend(caudal, 11.0, "Bus al centro");
+        caudal.tool("etiqueta_cambiar", json!({"action": "crear", "name": "Mudanza"}));
+        caudal.tool("por_cobrar_cambiar", json!({"action": "crear", "counterparty": "Luis Paz", "amount": 100, "date": "2099-01-15"}));
+        answer("Son tres cambios.");
+    } else if question.contains("qué pasó") {
+        answer(&format!("Me contaron esto{note}"));
+    } else {
+        return false;
+    }
+    true
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version") {
@@ -132,6 +171,9 @@ fn main() {
     }
     if prompt.starts_with("Hay movimientos sin categoría") {
         return categorize(&mut caudal);
+    }
+    if after("--mcp-config").is_some_and(|c| c.contains("--conversacion")) && change(&mut caudal, &prompt) {
+        return;
     }
     let month = caudal.tool("resumen_mes", json!({}));
     if prompt.contains("sin apuro") {

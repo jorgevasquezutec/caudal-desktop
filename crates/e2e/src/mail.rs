@@ -1,9 +1,10 @@
 //! Un Gmail de mentira en esta computadora: permiso, buzón y mensajes.
 
+use crate::http;
 use base64::prelude::{Engine, BASE64_URL_SAFE_NO_PAD};
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use url::Url;
 
@@ -24,15 +25,11 @@ pub struct FakeGmail {
 
 impl FakeGmail {
     pub fn start() -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("puerto libre");
-        let url = format!("http://{}", listener.local_addr().expect("dirección"));
         let state = Arc::new(Mutex::new(State::default()));
         let shared = state.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                let shared = shared.clone();
-                std::thread::spawn(move || serve(stream, &shared));
-            }
+        let url = http::start(move |target: &str, _: &[u8]| {
+            let (status, answer) = respond(target, &mut shared.lock().unwrap());
+            (status, answer.to_string())
         });
         Self { url, state }
     }
@@ -47,36 +44,6 @@ impl FakeGmail {
     /// Rutas pedidas hasta ahora, con sus parámetros.
     pub fn asked(&self) -> Vec<String> {
         self.state.lock().unwrap().asked.clone()
-    }
-}
-
-fn serve(stream: TcpStream, state: &Mutex<State>) {
-    let mut reader = BufReader::new(stream.try_clone().expect("conexión"));
-    // La conexión se reutiliza: varios pedidos seguidos.
-    loop {
-        let mut first = String::new();
-        if reader.read_line(&mut first).unwrap_or(0) == 0 {
-            return;
-        }
-        let mut length = 0;
-        loop {
-            let mut line = String::new();
-            if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
-                break;
-            }
-            if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
-                length = n.trim().parse().unwrap_or(0);
-            }
-        }
-        let mut body = vec![0; length];
-        let _ = reader.read_exact(&mut body);
-        let target = first.split_whitespace().nth(1).unwrap_or("/").to_owned();
-        let (status, answer) = respond(&target, &mut state.lock().unwrap());
-        let answer = answer.to_string();
-        let head = format!("HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n", answer.len());
-        if (&stream).write_all(format!("{head}{answer}").as_bytes()).is_err() {
-            return;
-        }
     }
 }
 

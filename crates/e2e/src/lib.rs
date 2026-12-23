@@ -4,7 +4,9 @@
 //! La app se compila aparte (`target/e2e`) con el puente de pruebas, que nunca
 //! va en la versión que se distribuye.
 
+pub mod http;
 pub mod mail;
+pub mod ollama;
 pub mod pdf;
 
 use caudal_core::Db;
