@@ -3,7 +3,8 @@
 use crate::dates::{lima_date, Period, LIMA_OFFSET_HOURS};
 use crate::error::Result;
 use crate::models::{Movement, MovementKind, MovementSource};
-use crate::money::Currency;
+use crate::money::{Cents, Currency};
+use crate::services::movements::Pick;
 use crate::services::{categories, movements, reports};
 use crate::Db;
 use std::collections::HashMap;
@@ -57,6 +58,43 @@ fn rate(m: &Movement) -> String {
     m.fx_rate.filter(|_| m.currency == Currency::Usd).map(|r| r.to_string()).unwrap_or_default()
 }
 
+/// Una fila por categoría, con lo que de verdad costó.
+struct Row {
+    m: Movement,
+    category: Option<String>,
+    amount: Cents,
+}
+
+fn rows(items: Vec<Movement>, only: Option<&Pick>) -> Vec<Row> {
+    let mine = |c: Option<&str>| match only {
+        None => true,
+        Some(Pick::None) => c.is_none(),
+        Some(Pick::Is(id)) => c == Some(id),
+    };
+    let split = |m: Movement| {
+        let shares: Vec<_> = m.shares().into_iter().filter(|(c, _)| mine(*c)).map(|(c, a)| (c.map(str::to_owned), a)).collect();
+        shares.into_iter().map(move |(category, amount)| Row { m: m.clone(), category, amount })
+    };
+    items.into_iter().flat_map(split).collect()
+}
+
+impl Row {
+    fn in_pen(&self) -> Option<Cents> {
+        match self.m.currency {
+            Currency::Pen => Some(self.amount),
+            Currency::Usd => self.m.fx_rate.map(|r| self.amount.convert(r)),
+        }
+    }
+    /// Por qué el monto no es el del comprobante.
+    fn note(&self) -> String {
+        let of = (self.amount != self.m.amount).then(|| {
+            let what = if self.m.refunded.is_positive() { format!(", con {} devueltos", self.m.refunded) } else { String::new() };
+            format!("(de {}{what})", self.m.amount)
+        });
+        [self.m.note.clone(), of].into_iter().flatten().collect::<Vec<_>>().join(" ")
+    }
+}
+
 /// Los movimientos que cumplen el filtro, tal como se ven en la pantalla.
 pub fn movements_csv(db: &Db, filter: &movements::Filter) -> Result<String> {
     let names = reports::category_names(db)?;
@@ -67,18 +105,19 @@ pub fn movements_csv(db: &Db, filter: &movements::Filter) -> Result<String> {
             "Fecha", "Tipo", "Monto", "Moneda", "Tipo de cambio", "Equivalente (S/)", "Categoría", "Contraparte", "Nota",
             "Origen", "Proveedor", "No contabilizable",
         ],
-        items.into_iter().map(|m| {
+        rows(items, filter.category.as_ref()).into_iter().map(|row| {
+            let m = &row.m;
             let wall = m.occurred_at - chrono::Duration::hours(LIMA_OFFSET_HOURS);
             vec![
                 wall.format("%Y-%m-%d %H:%M").to_string(),
                 kind_label(m.kind),
-                m.amount.to_string(),
+                row.amount.to_string(),
                 m.currency.code().into(),
-                rate(&m),
-                m.amount_pen().filter(|_| m.currency == Currency::Usd).map(|a| a.to_string()).unwrap_or_default(),
-                m.category_id.as_ref().and_then(|id| names.get(id).cloned()).unwrap_or_default(),
+                rate(m),
+                row.in_pen().filter(|_| m.currency == Currency::Usd).map(|a| a.to_string()).unwrap_or_default(),
+                row.category.as_ref().and_then(|id| names.get(id).cloned()).unwrap_or_default(),
                 m.counterparty.clone().unwrap_or_default(),
-                m.note.clone().unwrap_or_default(),
+                row.note(),
                 source_label(m.source).into(),
                 m.provider.clone().unwrap_or_default(),
                 yes_no(m.excluded),
@@ -99,20 +138,21 @@ pub fn accountant_csv(db: &Db, period: Period) -> Result<String> {
             "Fecha", "Tipo", "Monto", "Moneda", "Tipo de cambio", "Equivalente (S/)", "Categoría", "Concepto deducible",
             "Proveedor", "Contraparte", "Nota", "Comprobante adjunto", "Origen",
         ],
-        items.into_iter().map(|m| {
-            let category = m.category_id.as_ref().and_then(|id| cats.get(id));
+        rows(items, None).into_iter().map(|row| {
+            let m = &row.m;
+            let category = row.category.as_ref().and_then(|id| cats.get(id));
             vec![
                 lima_date(m.occurred_at).to_string(),
                 kind_label(m.kind),
-                m.amount.to_string(),
+                row.amount.to_string(),
                 m.currency.code().into(),
-                rate(&m),
-                m.amount_pen().map(|a| a.to_string()).unwrap_or_default(),
+                rate(m),
+                row.in_pen().map(|a| a.to_string()).unwrap_or_default(),
                 category.map(|c| c.name.clone()).unwrap_or_default(),
                 category.and_then(|c| c.deduction_concept).map(|c| c.as_str().to_owned()).unwrap_or_default(),
                 m.provider.clone().unwrap_or_default(),
                 m.counterparty.clone().unwrap_or_default(),
-                m.note.clone().unwrap_or_default(),
+                row.note(),
                 yes_no(with_file.contains(&m.id)),
                 source_label(m.source).into(),
             ]

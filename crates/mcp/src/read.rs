@@ -8,7 +8,7 @@ use caudal_core::money::{Cents, Currency};
 use caudal_core::services::movements::{self, Filter, Pick};
 use caudal_core::services::names::{category_id, means_none, tag_id};
 use caudal_core::services::reports::{self, Slice};
-use caudal_core::services::{accounts, allocations, categories, deductions, people, receivables, recurring, tags, taxes};
+use caudal_core::services::{accounts, allocations, budgets, categories, deductions, forecast, people, receivables, recurring, tags, taxes};
 use caudal_core::Db;
 use chrono::{Datelike, NaiveDate};
 use rmcp::handler::server::wrapper::Parameters;
@@ -125,6 +125,12 @@ pub(crate) fn row(m: &Movement, names: &HashMap<String, String>) -> Value {
         ("excluded", m.excluded.then(|| m.excluded_reason.map_or(json!("manual"), |r| json!(r)))),
         ("pendingReview", (!m.reviewed).then_some(json!(true))),
         ("fxRate", m.fx_rate.map(|r| json!(r))),
+        ("refunded", m.refunded.is_positive().then(|| json!(m.refunded))),
+        ("refundOf", m.refund_of.as_ref().map(|id| json!(id))),
+        ("split", (!m.parts.is_empty()).then(|| {
+            let name = |c: Option<&str>| c.and_then(|id| names.get(id)).cloned();
+            m.shares().into_iter().map(|(c, a)| json!({"category": name(c), "amount": a})).collect()
+        })),
     ];
     for (key, value) in extra {
         if let Some(value) = value {
@@ -274,6 +280,24 @@ fn owed(db: &Db, all: bool) -> Result<Value> {
     Ok(json!({"totalPending": per_currency(open), "receivables": rows}))
 }
 
+fn budget(db: &Db, a: &MonthArgs) -> Result<Value> {
+    let period = period(db, a.period.as_deref())?;
+    let rows: Vec<_> = budgets::progress(db, period)?
+        .into_iter()
+        .map(|p| {
+            json!({
+                "category": p.budget.category_id.as_ref().map(|_| &p.budget.name),
+                "currency": p.budget.currency,
+                "monthly": p.budget.amount,
+                "carriedOver": p.budget.carry.then_some(p.carried),
+                "spent": p.spent,
+                "left": p.left,
+            })
+        })
+        .collect();
+    Ok(json!({"period": period, "budgets": rows}))
+}
+
 fn all_accounts(db: &Db) -> Result<Value> {
     let (mut rows, mut every) = (vec![], vec![]);
     for a in accounts::list(db)? {
@@ -296,7 +320,11 @@ fn all_accounts(db: &Db) -> Result<Value> {
         every.extend(standings);
     }
     let t = accounts::totals(db, &every)?;
-    Ok(json!({"accounts": rows, "have": t.have, "owe": t.owe, "netPen": t.net_pen}))
+    let ahead: Vec<_> = forecast::forecast(db, forecast::DAYS)?
+        .into_iter()
+        .map(|f| json!({"currency": f.currency, "events": f.events, "endsWith": f.last, "shortOn": f.short_on, "shortBy": f.short_by}))
+        .collect();
+    Ok(json!({"accounts": rows, "have": t.have, "owe": t.owe, "netPen": t.net_pen, "next30Days": ahead}))
 }
 
 fn tax_year(db: &Db, year: i32) -> Result<Value> {
@@ -429,8 +457,17 @@ impl Caudal {
     }
 
     #[tool(
+        name = "presupuesto",
+        description = "Cuánto quiere gastar la persona al mes por categoría (category nulo = todo el mes), cuánto lleva y cuánto le queda (left negativo = se pasó).",
+        annotations(title = "Presupuesto", read_only_hint = true, open_world_hint = false)
+    )]
+    fn budget(&self, Parameters(a): Parameters<MonthArgs>) -> CallToolResult {
+        self.json(|db| budget(db, &a))
+    }
+
+    #[tool(
         name = "cuentas",
-        description = "Cuánto hay en cada cuenta y cuánto se debe en cada tarjeta (saldo negativo = se debe), lo que toca pagar y cuándo (toPay), lo que va del ciclo abierto, y el total (have, owe, netPen). unexplained: lo que no calzó con el banco. Sin balances = la persona todavía no anotó su saldo.",
+        description = "Cuánto hay en cada cuenta y cuánto se debe en cada tarjeta (saldo negativo = se debe), lo que toca pagar y cuándo (toPay), lo que va del ciclo abierto, y el total (have, owe, netPen). unexplained: lo que no calzó con el banco. next30Days: lo que quedaría con los pagos y cobros que ya tienen fecha, sin adivinar otros gastos; shortOn = el día en que no alcanzaría. Sin balances = la persona todavía no anotó su saldo.",
         annotations(title = "Cuentas y tarjetas", read_only_hint = true, open_world_hint = false)
     )]
     fn accounts(&self) -> CallToolResult {

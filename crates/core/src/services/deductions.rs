@@ -8,9 +8,9 @@
 
 use crate::dates::{to_iso, Period};
 use crate::error::{Error, Result};
-use crate::models::DeductionConcept;
-use crate::money::{Cents, Currency, FxRate, Percent};
-use crate::services::{people, taxes};
+use crate::models::{Category, DeductionConcept, MovementKind};
+use crate::money::{Cents, Currency, Percent};
+use crate::services::{categories, movements, people, taxes};
 use crate::text::fold;
 use crate::Db;
 use regex::{Regex, RegexSet};
@@ -158,6 +158,8 @@ struct Spend {
     category_concept: Option<DeductionConcept>,
     /// Impuestos, donaciones o una transferencia a una persona.
     not_a_shop: bool,
+    /// Falso en las demás partes de un mismo pago: no son otro movimiento.
+    first: bool,
 }
 
 type Answers = HashMap<String, Option<DeductionConcept>>;
@@ -175,29 +177,34 @@ fn spends(db: &Db, year: i32) -> Result<Vec<Spend>> {
     let from = Period { year, month: 1 }.range().0;
     let to = Period { year, month: 12 }.range().1;
     let mut st = db.conn.prepare_cached(
-        "select m.counterparty, m.amount, m.currency, m.fx_rate, c.name, c.deduction_concept, d.subject
-           from movements m
-           left join categories c on c.id = m.category_id
-           left join documents d on d.id = m.document_id
-          where m.kind = 'expense' and m.excluded_at is null and m.occurred_at between ?1 and ?2",
+        "select m.id, d.subject from movements m join documents d on d.id = m.document_id
+          where m.kind = 'expense' and d.subject is not null and m.occurred_at between ?1 and ?2",
     )?;
-    let rows = st.query_map([to_iso(from), to_iso(to)], |r| {
-        let counterparty: Option<String> = r.get(0)?;
-        let (amount, currency, rate): (Cents, Currency, Option<FxRate>) = (r.get(1)?, r.get(2)?, r.get(3)?);
-        let (category, subject): (Option<String>, Option<String>) = (r.get(4)?, r.get(6)?);
-        Ok(Spend {
-            not_a_shop: category.is_some_and(|c| NON_DEDUCTIBLE_CATEGORY.is_match(&fold(&c)))
-                || counterparty.as_deref().is_some_and(people::is_wallet_transfer)
-                || subject.is_some_and(|s| people::is_transfer_subject(&s)),
-            merchant: counterparty.map(|c| normalize_merchant(&c)).filter(|m| !m.is_empty()),
-            amount: match currency {
-                Currency::Pen => amount,
-                Currency::Usd => rate.map_or(Cents::ZERO, |r| amount.convert(r)),
-            },
-            category_concept: r.get(5)?,
-        })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    let subjects: HashMap<String, String> =
+        st.query_map([to_iso(from), to_iso(to)], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    let categories: HashMap<String, Category> =
+        categories::list(db)?.into_iter().map(|c| (c.id.clone(), c)).collect();
+    let filter = movements::Filter { from: Some(from), to: Some(to), kind: Some(MovementKind::Expense), ..Default::default() };
+    let mut out = vec![];
+    for m in movements::list(db, &filter.counted())? {
+        let to_person = m.counterparty.as_deref().is_some_and(people::is_wallet_transfer)
+            || subjects.get(&m.id).is_some_and(|s| people::is_transfer_subject(s));
+        // De lo repartido, cada parte se deduce según su categoría.
+        for (i, (category, amount)) in m.shares().into_iter().enumerate() {
+            let category = category.and_then(|id| categories.get(id));
+            out.push(Spend {
+                merchant: m.counterparty.as_deref().map(normalize_merchant).filter(|m| !m.is_empty()),
+                amount: match m.currency {
+                    Currency::Pen => amount,
+                    Currency::Usd => m.fx_rate.map_or(Cents::ZERO, |r| amount.convert(r)),
+                },
+                category_concept: category.and_then(|c| c.deduction_concept),
+                not_a_shop: to_person || category.is_some_and(|c| NON_DEDUCTIBLE_CATEGORY.is_match(&fold(&c.name))),
+                first: i == 0,
+            });
+        }
+    }
+    Ok(out)
 }
 
 fn answers(db: &Db) -> Result<Answers> {
@@ -302,7 +309,7 @@ pub fn summary(db: &Db, year: i32) -> Result<Summary> {
         cap_used_ratio: cap.map(|c| deductible.ratio(c).min(1.0)),
         has_mappings: mapped_category || !answers.is_empty(),
         diagnostics: Diagnostics {
-            total_expenses: spends.len(),
+            total_expenses: spends.iter().filter(|s| s.first).count(),
             counted_expenses: concepts.iter().map(|c| c.movement_count).sum(),
             pending_merchants: review(&spends, &answers).0.len(),
         },
@@ -355,7 +362,7 @@ fn review(spends: &[Spend], answers: &Answers) -> (Vec<Candidate>, Vec<AnsweredM
     for s in spends {
         let Some(merchant) = &s.merchant else { continue };
         let g = groups.entry(merchant).or_default();
-        g.count += 1;
+        g.count += usize::from(s.first);
         g.spent += s.amount;
         g.not_a_shop |= s.not_a_shop;
     }
@@ -417,6 +424,7 @@ pub fn clear_merchant(db: &Db, merchant: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::money::FxRate;
     use crate::dates::{from_iso, lima_noon, parse_date};
     use crate::models::{MovementKind, MovementSource};
     use crate::services::categories;

@@ -134,3 +134,22 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+.accounts__short {
+  color: var(--color-critical-text);
+  font-weight: 600;
+}
+
+.accounts__ahead {
+  list-style: none;
+  margin-top: var(--spacing-sm);
+}
+
+/* Cuándo, qué, cuánto y lo que quedaría. */
+.accounts__ahead li {
+  display: grid;
+  grid-template-columns: 5.6rem minmax(0, 1fr) 8em 8em;
+  align-items: baseline;
+  gap: var(--spacing-md);
+  padding: 4px 0;
+}

@@ -494,3 +494,31 @@ fn las_cuentas_se_manejan_desde_el_chat() {
     let wrong = propose(&db, "x", change("account", json!({"action": "saldo", "name": "BBVA", "balance": 1}))).unwrap_err();
     assert!(wrong.to_string().contains("Opciones"), "{wrong}");
 }
+
+#[test]
+fn reparte_une_devoluciones_y_pone_presupuestos_desde_el_chat() {
+    let db = db();
+    let t = |op: &str, args: Value| round_trip(&db, op, args);
+    let buy = movements::create(&db, NewMovement {
+        counterparty: Some("Hipermercado".into()),
+        category_id: Some(category(&db, "Comida", Expense)),
+        ..NewMovement::expense(Cents(30_000))
+    })
+    .unwrap();
+    let back = movements::create(&db, NewMovement { counterparty: Some("Hipermercado".into()), ..NewMovement::income(Cents(5_000)) }).unwrap();
+
+    let e = t("edit_movements", json!({"ids": [buy.id], "parts": [{"category": "salud", "amount": 80}]}));
+    assert_eq!(e.lines, ["Categoría: Comida → Comida S/ 220.00 + Salud S/ 80.00"]);
+    let e = t("edit_movements", json!({"ids": [back.id], "refundOf": buy.id}));
+    assert!(e.lines.iter().any(|l| l.starts_with("Devuelve: — → S/ 300.00 · Hipermercado")), "{e:?}");
+    let both = change("edit_movements", json!({"ids": [buy.id, back.id], "parts": []}));
+    assert!(propose(&db, "x", both).unwrap_err().to_string().contains("de uno en uno"));
+
+    let e = t("budget", json!({"action": "poner", "category": "comida", "amount": 800, "carry": true}));
+    assert_eq!(e.title, "Presupuesto de «Comida»");
+    assert_eq!(e.lines.join(" · "), "Al mes: S/ 800.00 · Desde julio 2026 · Lo que sobra o falta pasa al mes siguiente · Llevas gastado S/ 300.00");
+    let e = t("budget", json!({"action": "poner", "amount": "2,000"}));
+    assert_eq!(e.title, "Presupuesto de todo el mes");
+    crate::services::budgets::set(&db, None, crate::money::Currency::Pen, Cents(1), false, Period::parse("2026-05").unwrap()).unwrap();
+    t("budget", json!({"action": "quitar"}));
+}

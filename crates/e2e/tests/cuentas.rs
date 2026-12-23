@@ -84,6 +84,7 @@ fn paga_la_tarjeta_sin_contarla_como_gasto() {
     });
     app.see("Pagar tarjeta iO").see("S/ 300.00").go("cuentas");
     app.see("Debes S/ 300.00").see("Por pagar: S/ 300.00").see("En total, te queda").see("S/ 700.00");
+    app.see("Próximos 30 días").see("Pagar iO").see("te quedarían S/ 700.00").dont_see("no te alcanzaría");
     app.click("Registrar pago de iO").see("Pagar tarjeta");
     assert_eq!(app.value("Monto"), "300.00");
     app.click("Guardar").see("No cuenta como gasto").see("Nada por pagar del último cierre");

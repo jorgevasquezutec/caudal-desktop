@@ -100,7 +100,7 @@ fn model(db: &Db, filter: &Filter, owner: Option<&str>) -> Result<Model> {
     let all = movements::list(db, &Filter { limit: None, offset: 0, ..filter.clone() })?;
     let categories = categories::list(db)?;
     let names: HashMap<String, String> = categories.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
-    let summary = reports::summarize(&all, &names);
+    let summary = reports::summarize_in(&all, &names, filter.category.as_ref());
 
     let mut notices = vec![];
     let excluded = all.iter().filter(|m| m.excluded).count();
@@ -136,7 +136,7 @@ fn model(db: &Db, filter: &Filter, owner: Option<&str>) -> Result<Model> {
             }),
         }),
         notices,
-        rows: all.iter().take(MAX_ROWS).map(|m| line(m, &names)).collect(),
+        rows: all.iter().take(MAX_ROWS).map(|m| line(m, &names, filter.category.as_ref())).collect(),
     })
 }
 
@@ -157,14 +157,20 @@ fn block(currency: Currency, s: &CurrencySummary, categories: &[Category]) -> Bl
     Block { totals: totals(label, currency, s.income.total, s.expense.total), bars: bars.collect() }
 }
 
-fn line(m: &Movement, names: &HashMap<String, String>) -> Line {
+fn line(m: &Movement, names: &HashMap<String, String>, only: Option<&Pick>) -> Line {
     let text = |t: &Option<String>| clean(t.as_deref());
     let sign = if m.kind == MovementKind::Expense { "-" } else { "" };
     Line {
         date: lima_date(m.occurred_at).format("%d/%m/%Y").to_string(),
         merchant: text(&m.counterparty).or_else(|| text(&m.note)).unwrap_or_else(|| "Sin detalle".into()),
-        category: m.category_id.as_ref().and_then(|id| names.get(id)).map_or("Sin categoría", String::as_str).to_owned(),
-        amount: format!("{sign}{}", format_money(m.currency, m.amount)),
+        category: m
+            .shares()
+            .iter()
+            .map(|(c, _)| c.and_then(|id| names.get(id)).map_or("Sin categoría", String::as_str))
+            .collect::<Vec<_>>()
+            .join(" + "),
+        // El detalle suma lo mismo que los totales.
+        amount: format!("{sign}{}", format_money(m.currency, movements::counted(m, only))),
         kind: m.kind,
         excluded: m.excluded,
     }

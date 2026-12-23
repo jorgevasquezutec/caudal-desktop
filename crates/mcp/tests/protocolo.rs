@@ -78,7 +78,7 @@ async fn el_chat_pide_cambios_que_solo_la_app_confirma() {
     let old = movements::create(&db, NewMovement { counterparty: Some("Taxi".into()), ..NewMovement::expense(Cents(2_000)) }).unwrap();
     let c = connect(dir.path(), Mode::Chat("t1".into())).await;
     let names: Vec<_> = c.list_all_tools().await.unwrap().into_iter().map(|t| t.name.to_string()).collect();
-    assert_eq!(names.len(), 29, "{names:?}");
+    assert_eq!(names.len(), 31, "{names:?}");
     // Lo que escriben terceros no entra en la conversación que puede pedir cambios.
     assert!(!names.iter().any(|n| n.contains("documento") || n.starts_with("proponer")), "{names:?}");
 
@@ -164,7 +164,7 @@ async fn responde_con_cifras_exactas() {
     assert_eq!(taxes["fourthCategory"]["estimatedDuePen"], "0.00");
     assert!(taxes["deduction3Uit"]["capPen"].is_string());
     assert!(call(&c, "impuestos", json!({"year": 1})).await.is_err());
-    for tool in ["apartados", "impuestos", "personas", "por_cobrar", "cuentas", "recurrentes", "categorias_y_etiquetas"] {
+    for tool in ["apartados", "impuestos", "personas", "por_cobrar", "cuentas", "presupuesto", "recurrentes", "categorias_y_etiquetas"] {
         call(&c, tool, json!({})).await.unwrap();
     }
 }

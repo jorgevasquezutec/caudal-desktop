@@ -6,7 +6,7 @@ use crate::ui::state::{use_app, App};
 use caudal_core::dates::{lima_date, relative_date};
 use caudal_core::models::{Category, ExclusionReason, Movement, MovementKind};
 use caudal_core::money::{format_money, Cents, Currency};
-use caudal_core::services::movements::{self, Bulk};
+use caudal_core::services::movements::{self, Bulk, Pick};
 use caudal_core::services::{accounts, attachments, changes};
 use caudal_core::services::tags::TagUsage;
 use chrono::NaiveDate;
@@ -14,13 +14,13 @@ use dioxus::prelude::*;
 use std::collections::{BTreeMap, HashSet};
 
 /// Lo que entra y lo que sale de un día, por moneda: "+S/ 100.00 · −S/ 20.00".
-fn day_totals(items: &[Movement]) -> String {
+fn day_totals(items: &[Movement], only: Option<&Pick>) -> String {
     let mut totals: BTreeMap<Currency, (Cents, Cents)> = BTreeMap::new();
     for m in items.iter().filter(|m| !m.excluded) {
         let t = totals.entry(m.currency).or_default();
         match m.kind {
-            MovementKind::Income => t.0 += m.amount,
-            MovementKind::Expense => t.1 += m.amount,
+            MovementKind::Income => t.0 += movements::counted(m, only),
+            MovementKind::Expense => t.1 += movements::counted(m, only),
         }
     }
     let mut parts = vec![];
@@ -43,6 +43,7 @@ fn excluded_label(m: &Movement) -> Option<&'static str> {
     m.excluded.then_some(match m.excluded_reason {
         Some(ExclusionReason::CardPayment) => "No contabilizado: pago de tarjeta",
         Some(ExclusionReason::OwnTransfer) => "No contabilizado: transferencia propia",
+        None if m.refund_of.is_some() => "Devolución: baja el costo de la compra",
         None => "No contabilizado",
     })
 }
@@ -68,6 +69,8 @@ fn exclude(app: App, ids: &[String], excluded: bool) {
 pub fn Table(
     items: Vec<Movement>,
     categories: Vec<Category>,
+    /// La categoría que se mira: de lo repartido, solo cuenta su parte.
+    only: Option<Pick>,
     selected: Signal<HashSet<String>>,
     /// El que está en el panel de detalle.
     opened: Option<String>,
@@ -129,7 +132,7 @@ pub fn Table(
                     let day_ids: Vec<String> = list.iter().map(|m| m.id.clone()).collect();
                     let on = day_ids.iter().all(|id| selected.read().contains(id));
                     let label = relative_date(day, today);
-                    let totals = day_totals(&list);
+                    let totals = day_totals(&list, only.as_ref());
                     rsx! {
                         tbody { key: "{day}",
                             tr { class: "data-table__group-row",
@@ -152,7 +155,12 @@ pub fn Table(
                                     open: opened.as_deref() == Some(m.id.as_str()),
                                     // Con el detalle abierto, moverse por la lista lo cambia.
                                     follow: opened.is_some(),
-                                    category: name_of(&categories, m.category_id.as_deref()),
+                                    category: match m.parts.len() {
+                                        0 => name_of(&categories, m.category_id.as_deref()),
+                                        n => format!("{} + {n}", name_of(&categories, m.category_id.as_deref())),
+                                    },
+                                    // Lo que suma, si no es lo que se pagó.
+                                    counted: Some(movements::counted(&m, only.as_ref())).filter(|c| *c != m.amount && !m.excluded),
                                     color: color_of(&categories, m.category_id.as_deref()),
                                     movement: m,
                                     onopen,
@@ -242,6 +250,7 @@ fn Row(
     movement: Movement,
     category: String,
     color: &'static str,
+    counted: Option<Cents>,
     selected: Signal<HashSet<String>>,
     open: bool,
     follow: bool,
@@ -360,6 +369,9 @@ fn Row(
             td { class: cx(&[("data-table__amount", true), ("data-table__income", m.kind == MovementKind::Income)]),
                 if let Some((rate, pen)) = in_pen {
                     span { class: "data-table__amount-sub", "≈ {format_money(Currency::Pen, pen)} · TC {rate.short()} " }
+                }
+                if let Some(c) = counted {
+                    span { class: "data-table__amount-sub", "suma {format_money(m.currency, c)} " }
                 }
                 span { class: "data-table__amount-value", "{sign}{format_money(m.currency, m.amount)}" }
             }

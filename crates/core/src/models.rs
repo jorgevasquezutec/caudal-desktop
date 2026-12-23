@@ -151,6 +151,20 @@ pub struct Movement {
     pub to_account_id: Option<String>,
     /// En cuántas cuotas se compró; `None` = una.
     pub installments: Option<u32>,
+    /// Lo que es de otras categorías. El resto es de `category_id`.
+    pub parts: Vec<Part>,
+    /// La compra que devuelve, si es una devolución.
+    pub refund_of: Option<String>,
+    /// Cuánto de esta compra devolvieron.
+    pub refunded: Cents,
+}
+
+/// Una parte de un movimiento repartido entre categorías.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Part {
+    pub category_id: Option<String>,
+    pub amount: Cents,
 }
 
 impl Movement {
@@ -160,5 +174,44 @@ impl Movement {
             Currency::Pen => Some(self.amount),
             Currency::Usd => self.fx_rate.map(|r| self.amount.convert(r)),
         }
+    }
+    /// Lo que de verdad entró o salió: sin lo que devolvieron.
+    pub fn net(&self) -> Cents {
+        (self.amount - self.refunded).max(Cents::ZERO)
+    }
+    /// `net` en soles; `None` si es en dólares y no se conoce la tasa.
+    pub fn net_pen(&self) -> Option<Cents> {
+        match self.currency {
+            Currency::Pen => Some(self.net()),
+            Currency::Usd => self.fx_rate.map(|r| self.net().convert(r)),
+        }
+    }
+    /// Cuánto es de cada categoría; suma `net`. Una devolución sale primero de la
+    /// categoría principal y después de las partes, de la última a la primera.
+    pub fn shares(&self) -> Vec<(Option<&str>, Cents)> {
+        let parted: Cents = self.parts.iter().map(|p| p.amount).sum();
+        let mut left = self.amount - self.net();
+        let mut take = |amount: Cents| {
+            let off = amount.min(left);
+            left -= off;
+            amount - off
+        };
+        let main = take(self.amount - parted);
+        let mut parts: Vec<_> = self.parts.iter().rev().map(|p| (p.category_id.as_deref(), take(p.amount))).collect();
+        parts.reverse();
+        let mut out = vec![(self.category_id.as_deref(), main)];
+        for (category, amount) in parts {
+            match out.iter_mut().find(|(c, _)| *c == category) {
+                Some((_, sum)) => *sum += amount,
+                None => out.push((category, amount)),
+            }
+        }
+        if out.len() > 1 {
+            out.retain(|(_, a)| a.is_positive());
+        }
+        if out.is_empty() {
+            out.push((self.category_id.as_deref(), Cents::ZERO));
+        }
+        out
     }
 }

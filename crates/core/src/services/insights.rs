@@ -44,7 +44,7 @@ pub fn cumulative_by_day(items: &[Movement], currency: Currency, month: Period, 
     for m in spending(items, currency) {
         let date = lima_date(m.occurred_at);
         if Period::of_date(date) == month && date.day() <= last_day {
-            days[date.day0() as usize] += m.amount;
+            days[date.day0() as usize] += m.net();
         }
     }
     let mut total = Cents::ZERO;
@@ -153,7 +153,7 @@ pub fn top_merchants(items: &[Movement], currency: Currency, limit: usize) -> Ve
     for m in spending(items, currency) {
         let Some(name) = m.counterparty.as_deref().map(str::trim).filter(|n| !n.is_empty()) else { continue };
         let group = groups.entry(fold(name)).or_default();
-        group.total += m.amount;
+        group.total += m.net();
         match group.spellings.iter_mut().find(|(s, _)| *s == name) {
             Some((_, n)) => *n += 1,
             None => group.spellings.push((name, 1)),
@@ -275,16 +275,16 @@ pub struct UpcomingRecurring {
     pub recurring: Recurring,
 }
 
-/// Recurrentes que caen dentro de `UPCOMING_DAYS`. Los que ya pasaron son
+/// Recurrentes que caen de aquí a `days` días. Los que ya pasaron son
 /// movimientos, no algo por venir.
-pub fn upcoming_recurring(db: &Db) -> Result<Vec<UpcomingRecurring>> {
+pub fn upcoming_recurring(db: &Db, days: i64) -> Result<Vec<UpcomingRecurring>> {
     let now = db.now();
-    let limit = now + Duration::days(UPCOMING_DAYS);
+    let limit = now + Duration::days(days);
+    let last = Period::of(limit);
     let month = Period::of(now);
     let mut found = vec![];
     for recurring in recurring::list(db)?.into_iter().filter(|r| !r.ended) {
-        // Este mes y el siguiente cubren toda la ventana.
-        for period in [month, month.shift(1)] {
+        for period in month.through(last) {
             let date = period.day_clamped(recurring.day_of_month);
             let valid = period >= recurring.start_period && recurring.end_period.is_none_or(|end| period <= end);
             if valid && lima_noon(date) > now && lima_noon(date) <= limit {
@@ -306,10 +306,10 @@ pub struct TaxDue {
     pub amount: Cents,
 }
 
-/// El pago a cuenta ya vencido, o que vence dentro de `UPCOMING_DAYS`.
-pub fn tax_due(db: &Db) -> Result<Option<TaxDue>> {
+/// El pago a cuenta ya vencido, o que vence de aquí a `days` días.
+pub fn tax_due(db: &Db, days: i64) -> Result<Option<TaxDue>> {
     let months = taxes::current_months(db)?;
-    let limit = db.today() + Duration::days(UPCOMING_DAYS);
+    let limit = db.today() + Duration::days(days);
     Ok(taxes::pending_payment(&months, db.today()).and_then(|m| {
         let date = m.due_date.filter(|d| *d <= limit)?;
         Some(TaxDue { period: m.period, date, amount: m.due_pen })
@@ -328,10 +328,10 @@ pub struct UpcomingCollection {
     pub overdue: bool,
 }
 
-/// Cuotas por cobrar que vencen dentro de `UPCOMING_DAYS` o ya vencieron.
-pub fn upcoming_collections(db: &Db) -> Result<Vec<UpcomingCollection>> {
+/// Cuotas por cobrar que vencen de aquí a `days` días o ya vencieron.
+pub fn upcoming_collections(db: &Db, days: i64) -> Result<Vec<UpcomingCollection>> {
     let today = db.today();
-    let limit = today + Duration::days(UPCOMING_DAYS);
+    let limit = today + Duration::days(days);
     let mut found = vec![];
     for r in receivables::list_open(db)? {
         for i in r.installments.iter().filter(|i| i.remaining.is_positive() && i.effective_on <= limit) {
@@ -585,7 +585,7 @@ mod tests {
         recurring::create(db, &input).unwrap().0
     }
     fn coming(db: &Db) -> Vec<String> {
-        upcoming_recurring(db).unwrap().iter().map(|u| u.date.to_string()).collect()
+        upcoming_recurring(db, UPCOMING_DAYS).unwrap().iter().map(|u| u.date.to_string()).collect()
     }
 
     #[test]
@@ -620,7 +620,7 @@ mod tests {
             if let Some(ruc) = ruc {
                 taxes::set_ruc(&db, ruc).unwrap();
             }
-            tax_due(&db).unwrap()
+            tax_due(&db, UPCOMING_DAYS).unwrap()
         };
         let due = Some(TaxDue { period: p("2026-11"), date: d("2026-12-21"), amount: Cents(80_000) });
         let ruc = Some("10123456783");
@@ -644,7 +644,7 @@ mod tests {
         let closed = owes(&db, PEN, &[("2026-12-22", 5_000)]);
         receivables::set_closed(&db, &closed.id, true).unwrap();
 
-        let rows = upcoming_collections(&db).unwrap();
+        let rows = upcoming_collections(&db, UPCOMING_DAYS).unwrap();
         let rows: Vec<_> = rows.iter().map(|c| (c.date.to_string(), c.remaining.0, c.overdue)).collect();
         assert_eq!(rows, [("2026-12-04".into(), 100_000, true), ("2026-12-30".into(), 200_000, false)]);
     }

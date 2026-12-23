@@ -2,6 +2,7 @@
 
 pub mod accounts;
 pub mod allocations;
+pub mod budgets;
 pub mod assistant;
 pub mod dashboard;
 pub mod deductions;
@@ -27,6 +28,7 @@ pub fn Current() -> Element {
         Route::Movements(query) => rsx! { movements::Movements { query } },
         Route::Dashboard => rsx! { dashboard::Dashboard {} },
         Route::Review => rsx! { review::Review {} },
+        Route::Budgets => rsx! { budgets::Budgets {} },
         Route::Accounts => rsx! { accounts::Accounts {} },
         Route::People => rsx! { people::People {} },
         Route::Receivables => rsx! { receivables::Receivables {} },

@@ -185,6 +185,8 @@ change_tools! {
         "Junta dos nombres que son la misma persona, o los separa.";
     change_own_accounts(ChangeOwnAccounts) => OwnAccounts, "cuentas_propias_cambiar", "Cambiar cuentas propias", false,
         "Los nombres de la persona en sus bancos y a qué banco propio llega lo que se transfiere.";
+    change_budget(ChangeBudget) => Budget, "presupuesto_cambiar", "Cambiar el presupuesto", false,
+        "Poner, cambiar o quitar cuánto se quiere gastar al mes en una categoría o en total.";
     change_account(ChangeAccount) => Account, "cuenta_cambiar", "Cambiar cuentas y tarjetas", true,
         "Cuentas, efectivo y tarjetas de crédito: crear, editar o eliminar una, anotar su saldo, pasar plata entre ellas y pagar una tarjeta. Pagar una tarjeta propia va aquí, con pase, y no en registrar_movimiento.";
 }

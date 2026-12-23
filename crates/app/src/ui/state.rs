@@ -24,6 +24,7 @@ pub enum Route {
     Movements(MovementsQuery),
     Review,
     Accounts,
+    Budgets,
     People,
     Receivables,
     Allocations,

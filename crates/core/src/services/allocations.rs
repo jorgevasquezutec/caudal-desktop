@@ -338,12 +338,25 @@ impl<'a> PaymentMatcher<'a> {
     }
 
     pub(super) fn find(&self, m: &Movement) -> Option<MatchedBy> {
-        if let Some(id) = m.category_id.as_ref().filter(|id| self.allocation.payment_category_ids.contains(id)) {
-            return Some(MatchedBy::Category { category_id: id.clone() });
+        let mine = m.shares().into_iter().find_map(|(c, _)| self.pays(c));
+        if let Some(id) = mine {
+            return Some(MatchedBy::Category { category_id: id.to_owned() });
         }
         let text = normalize(m.counterparty.as_deref()?);
         let (pattern, _) = self.patterns.iter().find(|(_, p)| !p.is_empty() && text.contains(p))?;
         Some(MatchedBy::Pattern { pattern: (*pattern).to_owned() })
+    }
+
+    fn pays<'m>(&self, category: Option<&'m str>) -> Option<&'m str> {
+        category.filter(|id| self.allocation.payment_category_ids.iter().any(|x| x == id))
+    }
+
+    /// De lo que coincide por categoría, solo la parte que es de ella.
+    fn amount(&self, m: &Movement, by: &MatchedBy) -> Cents {
+        match by {
+            MatchedBy::Category { .. } => m.shares().into_iter().filter(|(c, _)| self.pays(*c).is_some()).map(|(_, a)| a).sum(),
+            MatchedBy::Pattern { .. } => m.net(),
+        }
     }
 }
 
@@ -532,10 +545,13 @@ fn ledger(db: &Db, a: &Allocation, from: Period, to: Period) -> Result<Ledger> {
 
     let grosses = receipt_grosses(db)?;
     let mut incomes = vec![];
-    for m in movements_of(MovementKind::Income)? {
-        if m.category_id.as_ref().is_some_and(|id| a.excluded_income_category_ids.contains(id)) {
+    for mut m in movements_of(MovementKind::Income)? {
+        let left_out = |c: Option<&str>| c.is_some_and(|id| a.excluded_income_category_ids.iter().any(|x| x == id));
+        let base: Cents = m.shares().into_iter().filter(|(c, _)| !left_out(*c)).map(|(_, a)| a).sum();
+        if !base.is_positive() {
             continue;
         }
+        m.amount = base;
         let (period, gross) = (Period::of(m.occurred_at), grosses.get(&m.id).copied());
         incomes.extend(income_line(m, gross, a).map(|l| (period, l)));
     }
@@ -547,7 +563,7 @@ fn ledger(db: &Db, a: &Allocation, from: Period, to: Period) -> Result<Ledger> {
         let Some(matched_by) = matcher.find(&m) else { continue };
         // Una transferencia de 500 repartida 450/50 aporta 450 aquí, no 500.
         let mut linked = receipts.iter().filter(|(_, r)| r.linked_movement_id.as_ref() == Some(&m.id)).peekable();
-        let counted = if linked.peek().is_some() { linked.map(|(_, r)| r.counted).sum() } else { m.amount };
+        let counted = if linked.peek().is_some() { linked.map(|(_, r)| r.counted).sum() } else { matcher.amount(&m, &matched_by) };
         let line = PaymentLine {
             date: lima_date(m.occurred_at),
             movement_id: m.id,

@@ -5,6 +5,7 @@ use crate::dates::Period;
 use crate::error::Result;
 use crate::models::{Movement, MovementKind};
 use crate::money::{Cents, Currency};
+use crate::services::movements::Pick;
 use crate::services::{categories, movements};
 use crate::Db;
 use serde::Serialize;
@@ -77,6 +78,11 @@ fn add(list: &mut Vec<Slice>, key: Option<&str>, name: impl FnOnce() -> String, 
 }
 
 pub fn summarize(items: &[Movement], category_names: &HashMap<String, String>) -> Summary {
+    summarize_in(items, category_names, None)
+}
+
+/// Con una categoría, de lo repartido solo suma la parte que es de ella.
+pub fn summarize_in(items: &[Movement], category_names: &HashMap<String, String>, only: Option<&Pick>) -> Summary {
     let mut out = Summary::default();
     for m in items.iter().filter(|m| !m.excluded) {
         let currency = out.currencies.entry(m.currency).or_default();
@@ -84,20 +90,29 @@ pub fn summarize(items: &[Movement], category_names: &HashMap<String, String>) -
             MovementKind::Income => &mut currency.income,
             MovementKind::Expense => &mut currency.expense,
         };
-        totals.total += m.amount;
+        let counted = movements::counted(m, only);
+        totals.total += counted;
         totals.count += 1;
-        let category = m.category_id.as_deref();
-        add(
-            &mut totals.by_category,
-            category,
-            || category.and_then(|id| category_names.get(id).cloned()).unwrap_or_else(|| "Sin categoría".into()),
-            m.amount,
-        );
+        for (category, amount) in m.shares() {
+            let here = match only {
+                None => true,
+                Some(Pick::None) => category.is_none(),
+                Some(Pick::Is(id)) => category == Some(id),
+            };
+            if here {
+                let name = || category.and_then(|id| category_names.get(id).cloned()).unwrap_or_else(|| "Sin categoría".into());
+                add(&mut totals.by_category, category, name, amount);
+            }
+        }
         let provider = m.provider.as_deref();
-        add(&mut totals.by_provider, provider, || provider.unwrap_or("Manual").to_owned(), m.amount);
+        add(&mut totals.by_provider, provider, || provider.unwrap_or("Manual").to_owned(), counted);
 
         out.global.has_usd |= m.currency == Currency::Usd;
-        match (m.amount_pen(), m.kind) {
+        let in_pen = match m.currency {
+            Currency::Pen => Some(counted),
+            Currency::Usd => m.fx_rate.map(|r| counted.convert(r)),
+        };
+        match (in_pen, m.kind) {
             (Some(a), MovementKind::Income) => out.global.income += a,
             (Some(a), MovementKind::Expense) => out.global.expense += a,
             (None, _) => out.global.unconverted_usd += 1,
@@ -122,7 +137,8 @@ pub fn summary(db: &Db, filter: &movements::Filter) -> Result<Summary> {
     if filter.excluded == Some(true) {
         return Ok(Summary::default());
     }
-    Ok(summarize(&movements::list(db, &filter.clone().counted())?, &category_names(db)?))
+    let items = movements::list(db, &filter.clone().counted())?;
+    Ok(summarize_in(&items, &category_names(db)?, filter.category.as_ref()))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -149,8 +165,8 @@ pub fn monthly_trends(db: &Db, end: Period, months: u32) -> Result<BTreeMap<Curr
         let period = Period::of(m.occurred_at);
         if let Some(p) = points.iter_mut().find(|p| p.period == period) {
             match m.kind {
-                MovementKind::Income => p.income += m.amount,
-                MovementKind::Expense => p.expense += m.amount,
+                MovementKind::Income => p.income += m.net(),
+                MovementKind::Expense => p.expense += m.net(),
             }
         }
     }
@@ -180,16 +196,18 @@ pub fn category_trends(
         let period = Period::of(m.occurred_at);
         let Some(i) = periods.iter().position(|p| *p == period) else { continue };
         let trends = out.entry(m.currency).or_default();
-        let at = trends.iter().position(|t| t.category_id == m.category_id).unwrap_or_else(|| {
-            let name = m.category_id.as_ref().and_then(|id| names.get(id).cloned());
-            trends.push(CategoryTrend {
-                category_id: m.category_id.clone(),
-                name: name.unwrap_or_else(|| "Sin categoría".into()),
-                totals: vec![Cents::ZERO; periods.len()],
+        for (category, amount) in m.shares() {
+            let at = trends.iter().position(|t| t.category_id.as_deref() == category).unwrap_or_else(|| {
+                let name = category.and_then(|id| names.get(id).cloned());
+                trends.push(CategoryTrend {
+                    category_id: category.map(str::to_owned),
+                    name: name.unwrap_or_else(|| "Sin categoría".into()),
+                    totals: vec![Cents::ZERO; periods.len()],
+                });
+                trends.len() - 1
             });
-            trends.len() - 1
-        });
-        trends[at].totals[i] += m.amount;
+            trends[at].totals[i] += amount;
+        }
     }
     for t in out.values_mut() {
         t.sort_by(|a, b| b.totals.last().cmp(&a.totals.last()).then_with(|| a.name.cmp(&b.name)));

@@ -5,7 +5,7 @@
 use super::Effect;
 use crate::dates::{lima_date, lima_noon, short_date, Period};
 use crate::error::{Error, Result};
-use crate::models::{DeductionConcept, ExclusionReason, Movement, MovementKind};
+use crate::models::{DeductionConcept, ExclusionReason, Movement, MovementKind, Part};
 use crate::money::{format_money, Cents, Currency, FxRate, Percent};
 use crate::services::accounts::{self, AccountKind, BalanceSource, Transfer};
 use crate::services::allocations::{self, Allocation, IncomeScope, Mark};
@@ -15,7 +15,7 @@ use crate::services::people::{self, LinkKind};
 use crate::services::proposals::{self, Payload};
 use crate::services::receivables::{self, InstallmentStatus, Receivable};
 use crate::services::rhe::{self, DocType, DraftStatus, NewDraft};
-use crate::services::{categories, deductions, documents, exclusion, recurring, reports, rules, tags, taxes};
+use crate::services::{budgets, categories, deductions, documents, exclusion, recurring, reports, rules, tags, taxes};
 use crate::text::{clean, fold};
 use crate::Db;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -73,6 +73,12 @@ args!(CreateMovement {
     pub installments: Option<u32>,
 });
 
+args!(#[schemars(inline)] PartArg {
+    /// Nombre de una categoría existente.
+    pub category: String,
+    pub amount: Cents,
+});
+
 args!(EditMovements {
     /// Ids de los movimientos (ver buscar_movimientos).
     pub ids: Vec<String>,
@@ -108,6 +114,12 @@ args!(EditMovements {
     pub to_account: Option<String>,
     /// En cuántas cuotas se compró; 1 = sin cuotas.
     pub installments: Option<u32>,
+    /// Para repartir una compra entre categorías: cuánto va a cada una de las otras. Lo que queda es de su categoría
+    /// principal («category»). Lista vacía = ya no está repartida. Solo con un movimiento.
+    pub parts: Option<Vec<PartArg>>,
+    /// Si este ingreso es la devolución de una compra: el id de la compra. Deja de contar como ingreso y la compra
+    /// cuenta por menos. Texto vacío = no es una devolución. Solo con un movimiento.
+    pub refund_of: Option<String>,
 });
 
 args!(DeleteMovements {
@@ -333,6 +345,22 @@ args!(ChangeOwnAccounts {
     pub destinations: Option<Vec<Destination>>,
 });
 
+actions!(BudgetAction { Poner, Quitar });
+args!(ChangeBudget {
+    /// poner: lo crea o cambia su monto, desde «from» en adelante.
+    pub action: BudgetAction,
+    /// Categoría de gasto. Sin ella, es el presupuesto de todo el mes.
+    pub category: Option<String>,
+    /// Cuánto al mes. Hace falta al poner.
+    pub amount: Option<Cents>,
+    /// Por defecto, soles.
+    pub currency: Option<Currency>,
+    /// true = lo que sobra o se gasta de más pasa al mes siguiente.
+    pub carry: Option<bool>,
+    /// AAAA-MM. Por defecto, este mes.
+    pub from: Option<Period>,
+});
+
 actions!(AccountAction { Crear, Editar, Eliminar, Saldo, Pase });
 args!(ChangeAccount {
     /// saldo: anota cuánto hay (balance) hoy o en «date». pase: mueve plata de una cuenta a otra suya, o paga una
@@ -380,6 +408,7 @@ pub enum Change {
     Person(ChangePerson),
     OwnAccounts(ChangeOwnAccounts),
     Account(ChangeAccount),
+    Budget(ChangeBudget),
 }
 
 impl Change {
@@ -397,6 +426,7 @@ impl Change {
             }
             Self::Tax(a) if a.action == TaxAction::MarcarPagado => drop(a.date.get_or_insert(today)),
             Self::Account(a) if a.action == AccountAction::Pase => drop(a.date.get_or_insert(today)),
+            Self::Budget(a) => drop(a.from.get_or_insert(Period::of_date(today))),
             _ => {}
         }
         Ok(())
@@ -434,6 +464,7 @@ impl Change {
             Self::Person(a) => person(db, a),
             Self::OwnAccounts(a) => own_accounts(db, a),
             Self::Account(a) => account(db, a),
+            Self::Budget(a) => budget(db, a),
         }
     }
 }
@@ -500,7 +531,15 @@ fn facts(db: &Db, m: &Movement) -> Result<Vec<(&'static str, String)>> {
         id.as_deref().map_or(Ok("—".into()), |id| accounts::get(db, id).map(|a| a.name))
     };
     let yes = |b: bool| if b { "sí" } else { "no" }.to_owned();
-    let category = m.category_id.as_ref().and_then(|id| names.get(id)).cloned();
+    let named = |id: Option<&str>| id.and_then(|id| names.get(id)).map_or("Sin categoría", String::as_str).to_owned();
+    // Repartido, cada categoría con lo suyo.
+    let category = if m.parts.is_empty() {
+        named(m.category_id.as_deref())
+    } else {
+        let each = m.shares().into_iter().map(|(c, a)| format!("{} {}", named(c), format_money(m.currency, a)));
+        each.collect::<Vec<_>>().join(" + ")
+    };
+    let purchase = m.refund_of.as_deref().map(|id| movements::get(db, id)).transpose()?;
     let tags: Vec<_> = m.tags.iter().map(|t| t.name.as_str()).collect();
     Ok(vec![
         ("Monto", format_money(m.currency, m.amount)),
@@ -508,7 +547,7 @@ fn facts(db: &Db, m: &Movement) -> Result<Vec<(&'static str, String)>> {
         ("Comercio o persona", text(&m.counterparty)),
         ("Nota", text(&m.note)),
         ("Banco", text(&m.provider)),
-        ("Categoría", category.unwrap_or_else(|| "Sin categoría".into())),
+        ("Categoría", category),
         ("Etiquetas", if tags.is_empty() { "—".into() } else { tags.join(", ") }),
         ("Cuenta en los totales", yes(!m.excluded)),
         ("Revisado", yes(m.reviewed)),
@@ -517,6 +556,7 @@ fn facts(db: &Db, m: &Movement) -> Result<Vec<(&'static str, String)>> {
         ("Cuenta", account(&m.account_id)?),
         ("Llegó a", account(&m.to_account_id)?),
         ("Cuotas", m.installments.map_or_else(|| "—".into(), |n| n.to_string())),
+        ("Devuelve", purchase.as_ref().map_or_else(|| "—".into(), heading)),
     ])
 }
 
@@ -575,9 +615,12 @@ fn create_movement(db: &Db, a: &CreateMovement) -> Result<Effect> {
 
 fn edit_movements(db: &Db, a: &EditMovements) -> Result<Effect> {
     let before = find_all(db, &a.ids)?;
-    let one_only = a.amount.is_some() || a.date.is_some() || a.fx_rate.is_some() || a.kind.is_some() || a.currency.is_some();
+    let one_only = a.amount.is_some() || a.date.is_some() || a.fx_rate.is_some() || a.kind.is_some() || a.currency.is_some()
+        || a.parts.is_some() || a.refund_of.is_some();
     if before.len() > 1 && one_only {
-        return Err(Error::invalid("El monto, la fecha, el tipo, la moneda y el tipo de cambio se cambian de uno en uno"));
+        return Err(Error::invalid(
+            "El monto, la fecha, el tipo, la moneda, el tipo de cambio, el reparto y la devolución se cambian de uno en uno",
+        ));
     }
     let shown = before.iter().map(|m| facts(db, m)).collect::<Result<Vec<_>>>()?;
     let (add, remove) = (tag_ids(db, &a.add_tags)?, tag_ids(db, &a.remove_tags)?);
@@ -587,6 +630,10 @@ fn edit_movements(db: &Db, a: &EditMovements) -> Result<Effect> {
         name.as_ref().map(named).transpose()
     };
     let (account_id, to_account_id) = (account(&a.account)?, account(&a.to_account)?);
+    let parts = |kind: MovementKind| -> Result<Option<Vec<Part>>> {
+        let part = |p: &PartArg| Ok(Part { category_id: category_or_none(db, &p.category, Some(kind))?, amount: p.amount });
+        a.parts.as_ref().map(|list| list.iter().map(part).collect()).transpose()
+    };
     for m in &before {
         // La hora se conserva si el día es el mismo.
         let day = a.date.filter(|d| *d != lima_date(m.occurred_at));
@@ -603,6 +650,8 @@ fn edit_movements(db: &Db, a: &EditMovements) -> Result<Effect> {
             account_id: account_id.clone(),
             to_account_id: to_account_id.clone(),
             installments: a.installments.map(Some),
+            parts: parts(a.kind.unwrap_or(m.kind))?,
+            refund_of: text(&a.refund_of),
             ..Default::default()
         })?;
     }
@@ -644,6 +693,9 @@ fn delete_movements(db: &Db, a: &DeleteMovements) -> Result<Effect> {
     for m in &list {
         if receivables::is_payment(db, &m.id)? {
             warnings.push("Uno es el cobro de un por cobrar: volverá a figurar como pendiente.");
+        }
+        if m.refunded.is_positive() {
+            warnings.push("Uno tiene una devolución: volverá a contar como ingreso.");
         }
         movements::delete(db, &m.id)?;
     }
@@ -1509,4 +1561,39 @@ fn account(db: &Db, a: &ChangeAccount) -> Result<Effect> {
             Ok(Effect::new(title, vec![format!("Desde: {}", found.name), format!("Fecha: {}", short_date(lima_date(at))), "No cuenta como gasto".into()]))
         }
     }
+}
+
+fn budget(db: &Db, a: &ChangeBudget) -> Result<Effect> {
+    let from = a.from.unwrap_or_else(|| Period::of_date(db.today()));
+    let currency = a.currency.unwrap_or(Currency::Pen);
+    let category = a.category.as_deref().map(|c| category_id(db, c, Some(MovementKind::Expense))).transpose()?;
+    let find = || -> Result<Option<budgets::Progress>> {
+        let same = |p: &budgets::Progress| p.budget.category_id == category && p.budget.currency == currency;
+        Ok(budgets::progress(db, from)?.into_iter().find(same))
+    };
+    let before = find()?;
+    let what = match &category {
+        Some(id) => format!("«{}»", categories::get(db, id)?.name),
+        None => "todo el mes".to_owned(),
+    };
+    let since = format!("Desde {}", from.label().to_lowercase());
+    if a.action == BudgetAction::Quitar {
+        budgets::remove(db, category.as_deref(), currency, from)?;
+        return Ok(Effect::new(format!("Quitar el presupuesto de {what}"), vec![since]));
+    }
+    let amount = need(&a.amount, "amount")?;
+    let carry = a.carry.unwrap_or(before.as_ref().is_some_and(|p| p.budget.carry));
+    budgets::set(db, category.as_deref(), currency, amount, carry, from)?;
+    let mut lines = vec![match &before {
+        Some(p) => format!("Al mes: {} → {}", format_money(currency, p.budget.amount), format_money(currency, amount)),
+        None => format!("Al mes: {}", format_money(currency, amount)),
+    }];
+    lines.push(since);
+    if carry {
+        lines.push("Lo que sobra o falta pasa al mes siguiente".into());
+    }
+    if let Some(p) = find()? {
+        lines.push(format!("Llevas gastado {}", format_money(currency, p.spent)));
+    }
+    Ok(Effect::new(format!("Presupuesto de {what}"), lines))
 }

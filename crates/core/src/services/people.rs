@@ -368,8 +368,8 @@ fn people(
         let mut months: BTreeMap<Period, Cents> = BTreeMap::new();
         let mut uses: BTreeMap<&str, usize> = BTreeMap::new();
         for m in &found {
-            *totals.entry(m.currency).or_default() += m.amount;
-            *months.entry(Period::of(m.occurred_at)).or_default() += m.amount_pen().unwrap_or_default();
+            *totals.entry(m.currency).or_default() += m.net();
+            *months.entry(Period::of(m.occurred_at)).or_default() += m.net_pen().unwrap_or_default();
             if let Some(name) = m.category_id.as_ref().and_then(|id| categories.get(id)) {
                 *uses.entry(name).or_default() += 1;
             }

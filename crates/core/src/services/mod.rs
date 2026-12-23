@@ -1,6 +1,9 @@
 //! Reglas de negocio sobre la base de datos.
 
 pub mod accounts;
+pub mod budgets;
+pub mod forecast;
+pub mod refunds;
 pub mod allocations;
 pub mod attachments;
 pub mod backup;

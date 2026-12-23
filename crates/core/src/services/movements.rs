@@ -4,10 +4,10 @@ use crate::dates::{self, to_iso};
 use crate::db::new_id;
 use crate::error::{Error, Result};
 use crate::models::{
-    date_column, instant_column, ExclusionReason, Movement, MovementKind, MovementSource, Tag,
+    date_column, instant_column, ExclusionReason, Movement, MovementKind, MovementSource, Part, Tag,
 };
 use crate::money::{Cents, Currency, FxRate};
-use crate::services::{accounts, categories, exclusion, fx, receivables, repeated, rules, tags};
+use crate::services::{accounts, categories, exclusion, fx, receivables, refunds, repeated, rules, tags};
 use crate::text::{clean, fold, join_present};
 use crate::Db;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -16,6 +16,7 @@ use rusqlite::{params, params_from_iter, Row};
 use std::collections::HashMap;
 
 const MAX_BULK: usize = 500;
+const MAX_PARTS: usize = 19;
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Movement> {
     Ok(Movement {
@@ -44,6 +45,9 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Movement> {
         account_id: r.get("account_id")?,
         to_account_id: r.get("to_account_id")?,
         installments: r.get("installments")?,
+        parts: vec![],
+        refund_of: r.get("refund_of")?,
+        refunded: Cents::ZERO,
     })
 }
 
@@ -111,8 +115,13 @@ impl Filter {
             cond.push(format!("currency = {}", arg(c.code().to_owned().into())));
         }
         match &self.category {
-            Some(Pick::None) => cond.push("category_id is null".into()),
-            Some(Pick::Is(id)) => cond.push(format!("category_id = {}", arg(id.clone().into()))),
+            Some(Pick::None) => cond.push(
+                "(category_id is null or id in (select movement_id from movement_parts where category_id is null))".into(),
+            ),
+            Some(Pick::Is(id)) => {
+                let id = arg(id.clone().into());
+                cond.push(format!("(category_id = {id} or id in (select movement_id from movement_parts where category_id = {id}))"));
+            }
             None => {}
         }
         match &self.provider {
@@ -153,7 +162,49 @@ impl Filter {
     }
 }
 
+/// Cuánto de un movimiento cuenta al mirar una sola categoría: su parte, o todo.
+pub fn counted(m: &Movement, category: Option<&Pick>) -> Cents {
+    let of = |id: Option<&str>| m.shares().into_iter().filter(|(c, _)| *c == id).map(|(_, a)| a).sum();
+    match category {
+        None => m.net(),
+        Some(Pick::None) => of(None),
+        Some(Pick::Is(id)) => of(Some(id)),
+    }
+}
+
+/// Las partes y lo devuelto. Son pocos: se leen todos de una vez.
+fn attach_shares(db: &Db, items: &mut [Movement]) -> Result<()> {
+    let one = match items {
+        [] => return Ok(()),
+        [only] => Some(only.id.clone()),
+        _ => None,
+    };
+    let mut parts: HashMap<String, Vec<Part>> = HashMap::new();
+    let mut st = db.conn.prepare_cached(
+        "select movement_id, category_id, amount from movement_parts where ?1 is null or movement_id = ?1 order by movement_id, position",
+    )?;
+    for row in st.query_map([&one], |r| Ok((r.get(0)?, Part { category_id: r.get(1)?, amount: r.get(2)? })))? {
+        let (id, part) = row?;
+        parts.entry(id).or_default().push(part);
+    }
+    let mut st = db.conn.prepare_cached(match one {
+        Some(_) => "select refund_of, sum(amount) from movements where refund_of = ?1 group by 1",
+        None => "select refund_of, sum(amount) from movements where refund_of is not null and ?1 is null group by 1",
+    })?;
+    let refunded: HashMap<String, Cents> =
+        st.query_map([&one], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    if parts.is_empty() && refunded.is_empty() {
+        return Ok(());
+    }
+    for m in items {
+        m.parts = parts.remove(&m.id).unwrap_or_default();
+        m.refunded = refunded.get(&m.id).copied().unwrap_or_default();
+    }
+    Ok(())
+}
+
 fn attach_tags(db: &Db, mut items: Vec<Movement>) -> Result<Vec<Movement>> {
+    attach_shares(db, &mut items)?;
     let ids: Vec<&str> = items.iter().map(|m| m.id.as_str()).collect();
     let mut by_id: HashMap<String, Vec<Tag>> = tags::of_movements(db, &ids)?;
     for m in &mut items {
@@ -344,6 +395,9 @@ pub fn insert(db: &Db, new: NewMovement) -> Result<Option<String>> {
         if excluded == Some(ExclusionReason::OwnTransfer) && new.kind == MovementKind::Expense {
             exclusion::create_mirrors(db, Some(std::slice::from_ref(&id)))?;
         }
+        if !manual && excluded.is_none() && new.kind == MovementKind::Income {
+            refunds::recognize(db, &id)?;
+        }
         // El recurrente y el aviso del banco del mismo pago son uno solo.
         let may_repeat = excluded.is_none() && (new.document.is_some() || new.statement.is_some() || new.recurring.is_some());
         Ok(Some(if may_repeat { repeated::settle(db, &id)? } else { id }))
@@ -372,6 +426,10 @@ pub struct Patch {
     /// A qué cuenta propia llegó. Con una, deja de contar como gasto.
     pub to_account_id: Option<Option<String>>,
     pub installments: Option<Option<u32>>,
+    /// Cuánto es de otras categorías; vacío = todo de la suya.
+    pub parts: Option<Vec<Part>>,
+    /// La compra que devuelve. Con una, deja de contar como ingreso.
+    pub refund_of: Option<Option<String>>,
 }
 
 /// Lo que ata a un movimiento a otra cosa que dejaría de cuadrar si cambiara de
@@ -383,6 +441,9 @@ fn tied_to(db: &Db, id: &str) -> Result<Option<&'static str>> {
         ("select 1 from rhe_drafts where movement_id = ?1", "es el ingreso de un recibo por emitir"),
         ("select 1 from donation_receipts where linked_movement_id = ?1", "tiene un recibo de donación"),
         ("select 1 from movements where transfer_of = ?1 or (id = ?1 and transfer_of is not null)", "es un pase entre tus cuentas"),
+        ("select 1 from movement_parts where movement_id = ?1", "está repartido entre categorías"),
+        ("select 1 from movements where refund_of = ?1", "tiene una devolución"),
+        ("select 1 from movements where id = ?1 and refund_of is not null", "es la devolución de una compra"),
     ] {
         if db.conn.prepare_cached(sql)?.exists([id])? {
             return Ok(Some(what));
@@ -460,6 +521,12 @@ pub fn update(db: &Db, id: &str, patch: Patch) -> Result<Movement> {
         if let Some(excluded) = patch.excluded {
             set_excluded(db, &current, excluded)?;
         }
+        if let Some(parts) = &patch.parts {
+            set_parts(db, &get(db, id)?, parts)?;
+        }
+        if let Some(purchase) = &patch.refund_of {
+            refunds::set(db, &get(db, id)?, purchase.as_deref())?;
+        }
         if let Some(n) = patch.installments {
             let n = n.filter(|n| *n > 1);
             if n.is_some_and(|n| n > 60) {
@@ -481,8 +548,55 @@ pub fn update(db: &Db, id: &str, patch: Patch) -> Result<Movement> {
         if moved || patch.excluded.is_some() {
             accounts::place(db, Some(id))?;
         }
-        get(db, id)
+        let now = get(db, id)?;
+        check_shares(db, &now)?;
+        Ok(now)
     })
+}
+
+/// Las partes y las devoluciones caben en lo que se pagó.
+fn check_shares(db: &Db, m: &Movement) -> Result<()> {
+    let parted: Cents = m.parts.iter().map(|p| p.amount).sum();
+    if !m.parts.is_empty() && parted >= m.amount {
+        let left = "Las partes deben sumar menos que el total: lo que queda es de la categoría principal";
+        return Err(Error::invalid(left));
+    }
+    if m.refunded > m.amount {
+        return Err(Error::invalid("Lo devuelto no puede ser más que la compra"));
+    }
+    match &m.refund_of {
+        Some(purchase) => check_shares(db, &get(db, purchase)?),
+        None => Ok(()),
+    }
+}
+
+/// Reparte un movimiento entre categorías. Decidirlo es haberlo mirado.
+fn set_parts(db: &Db, m: &Movement, parts: &[Part]) -> Result<()> {
+    if parts.len() > MAX_PARTS {
+        return Err(Error::invalid(format!("Hasta {} categorías por movimiento", MAX_PARTS + 1)));
+    }
+    let mut seen = vec![m.category_id.as_deref()];
+    for p in parts {
+        if !p.amount.is_positive() {
+            return Err(Error::invalid("Cada parte debe ser mayor que cero"));
+        }
+        let Some(id) = p.category_id.as_deref() else {
+            return Err(Error::invalid("Elige la categoría de cada parte"));
+        };
+        categories::require_kind(db, id, m.kind)?;
+        if seen.contains(&Some(id)) {
+            return Err(Error::invalid("Cada categoría va una sola vez"));
+        }
+        seen.push(Some(id));
+    }
+    db.conn.execute("delete from movement_parts where movement_id = ?1", [&m.id])?;
+    let mut st =
+        db.conn.prepare_cached("insert into movement_parts (movement_id, position, category_id, amount) values (?1, ?2, ?3, ?4)")?;
+    for (i, p) in parts.iter().enumerate() {
+        st.execute(params![m.id, i as i64, p.category_id, p.amount])?;
+    }
+    set_reviewed(db, std::slice::from_ref(&m.id), true)?;
+    Ok(())
 }
 
 /// Decidir la categoría es haberlo mirado: sale de "Por revisar".
@@ -497,6 +611,8 @@ fn set_category(db: &Db, m: &Movement, category_id: Option<&str>) -> Result<()> 
         "update movements set category_id = ?1, reviewed_at = coalesce(reviewed_at, ?2) where id = ?3",
         params![category_id, db.now_iso(), m.id],
     )?;
+    // Si ya era una de sus partes, ahora es la principal.
+    db.conn.execute("delete from movement_parts where movement_id = ?1 and category_id is ?2", params![m.id, category_id])?;
     Ok(())
 }
 
@@ -514,7 +630,7 @@ fn set_excluded(db: &Db, m: &Movement, excluded: bool) -> Result<()> {
         receivables::movement_excluded(db, &m.id)?;
     } else {
         db.conn.execute(
-            "update movements set excluded_at = null, excluded_reason = null, reincluded_at = ?1, to_account_id = null,
+            "update movements set excluded_at = null, excluded_reason = null, reincluded_at = ?1, to_account_id = null, refund_of = null,
                                   reviewed_at = coalesce(reviewed_at, ?1) where id = ?2",
             [&now, &m.id],
         )?;
@@ -597,6 +713,8 @@ pub fn delete(db: &Db, id: &str) -> Result<()> {
             "update rhe_drafts set status = 'discarded', updated_at = ?1 where movement_id = ?2 and status = 'pending'",
             [&db.now_iso(), id],
         )?;
+        // Sin la compra, su devolución vuelve a ser un ingreso.
+        db.conn.execute("update movements set excluded_at = null, refund_of = null where refund_of = ?1", [id])?;
         if db.conn.execute("delete from movements where id = ?1", [id])? == 0 {
             return Err(Error::not_found("El movimiento ya no existe"));
         }

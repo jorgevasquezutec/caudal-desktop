@@ -10,6 +10,7 @@ use crate::ui::state::{use_app, MovementsQuery, Range, Route};
 use caudal_core::dates::{day_month, lima_date, short_date};
 use caudal_core::money::{format_money, Cents, Currency};
 use caudal_core::services::accounts::{self, Account, AccountKind, BalanceSource, Checked, Standing, Totals};
+use caudal_core::services::forecast;
 use caudal_core::services::movements::Pick;
 use chrono::{Days, NaiveDate};
 use dioxus::prelude::*;
@@ -94,6 +95,7 @@ pub fn Accounts() -> Element {
                         Item { key: "{account.id}", account, standings, onpanel: move |p| panel.set(Some(p)) }
                     }
                 }
+                Ahead {}
             }
         }
         match panel() {
@@ -321,6 +323,48 @@ fn Detail(account: Account, today: NaiveDate, onpanel: EventHandler<Panel>) -> E
                         );
                     },
                     "Eliminar"
+                }
+            }
+        }
+    }
+}
+
+/// Lo que ya se sabe que va a entrar y a salir, y si alcanza.
+#[component]
+fn Ahead() -> Element {
+    let app = use_app();
+    let today = app.read(|db| Ok(db.today()))?;
+    let all = app.read(|db| forecast::forecast(db, forecast::DAYS))?;
+    rsx! {
+        for f in all.into_iter().filter(|f| !f.events.is_empty()) {
+            {
+                let money = |c: Cents| format_money(f.currency, c);
+                rsx! {
+                    Card { key: "{f.currency.code()}", title: format!("Próximos {} días", forecast::DAYS),
+                        p { class: "accounts__note",
+                            "Hoy tienes {money(f.today)}. Con lo que ya tiene fecha, te quedarían "
+                            strong { "{money(f.last)}" }
+                            ". No cuenta otros gastos que hagas."
+                        }
+                        if let Some(day) = f.short_on {
+                            p { class: "accounts__short", role: "status",
+                                "El {day_month(day, today)} no te alcanzaría: te faltarían hasta {money(f.short_by)}."
+                            }
+                        }
+                        ul { class: "accounts__ahead",
+                            for (i, e) in f.events.iter().enumerate() {
+                                li { key: "{i}",
+                                    span { class: "accounts__meta", "{day_month(e.date, today)}" }
+                                    span { "{e.label}" }
+                                    span { class: "accounts__history-amount",
+                                        if e.amount.is_positive() { "+" } else { "−" }
+                                        "{money(e.amount.abs())}"
+                                    }
+                                    span { class: cx(&[("accounts__history-amount", true), ("accounts__history-off", e.after.0 < 0)]), "{money(e.after)}" }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -28,9 +28,9 @@ pub fn Pending() -> Element {
     let app = use_app();
     let to_review = app.read(repeated::waiting)?;
     let owed = app.read(insights::owed)?;
-    let tax = app.read(insights::tax_due)?;
-    let collections = app.read(insights::upcoming_collections)?;
-    let recurring = app.read(insights::upcoming_recurring)?;
+    let tax = app.read(|db| insights::tax_due(db, UPCOMING_DAYS))?;
+    let collections = app.read(|db| insights::upcoming_collections(db, UPCOMING_DAYS))?;
+    let recurring = app.read(|db| insights::upcoming_recurring(db, UPCOMING_DAYS))?;
     let copy = app.read(copies::late)?;
     let cards = app.read(|db| accounts::dues(db, UPCOMING_DAYS))?;
     let upcoming = tax.is_some() || !collections.is_empty() || !recurring.is_empty() || !cards.is_empty();

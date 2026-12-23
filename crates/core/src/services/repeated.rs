@@ -142,12 +142,16 @@ pub fn merge(db: &Db, from_bank: &str, noted: &str) -> Result<Movement> {
         for sql in [
             "update attachments set movement_id = ?1 where movement_id = ?2",
             "update receivable_payments set movement_id = ?1 where movement_id = ?2",
+            "update movements set refund_of = ?1 where refund_of = ?2",
             "update donation_receipts set linked_movement_id = ?1 where linked_movement_id = ?2",
             "update or ignore rhe_receipts set movement_id = ?1 where movement_id = ?2",
             "update rhe_drafts set movement_id = ?1 where movement_id = ?2",
             "insert or ignore into movement_tags (movement_id, tag_id) select ?1, tag_id from movement_tags where movement_id = ?2",
         ] {
             db.conn.execute(sql, [noted, from_bank])?;
+        }
+        if kept.parts.is_empty() {
+            db.conn.execute("update movement_parts set movement_id = ?1 where movement_id = ?2", [noted, from_bank])?;
         }
         // El documento identifica a uno solo: primero se suelta del que se va.
         let (doc, row, stmt, stmt_row, source): (Option<String>, i64, Option<String>, Option<i64>, String) =

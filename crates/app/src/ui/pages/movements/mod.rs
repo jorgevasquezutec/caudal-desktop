@@ -5,7 +5,9 @@ mod add;
 mod attachments;
 mod detail;
 pub mod filters;
+mod refund;
 mod shortcuts;
+mod split;
 mod table;
 
 pub use add::AddMovement;
@@ -243,11 +245,12 @@ pub fn Movements(query: MovementsQuery) -> Element {
                 }
             },
             if narrowed {
-                Trend { query, active: month, end: month.unwrap_or(current), onpick: move |p| pick_month(Range::Month(p)) }
+                Trend { query: query.clone(), active: month, end: month.unwrap_or(current), onpick: move |p| pick_month(Range::Month(p)) }
             }
             table::Table {
                 items,
                 categories: all_categories,
+                only: query.category.clone(),
                 selected,
                 opened,
                 offer,
@@ -344,7 +347,7 @@ fn Trend(query: MovementsQuery, active: Option<Period>, end: Period, onpick: Eve
         let mut out = vec![Cents::ZERO; periods.len()];
         for m in items.iter().filter(|m| m.currency == currency && m.kind == kind) {
             if let Some(i) = periods.iter().position(|p| *p == Period::of(m.occurred_at)) {
-                out[i] += m.amount;
+                out[i] += movements::counted(m, query.category.as_ref());
             }
         }
         out

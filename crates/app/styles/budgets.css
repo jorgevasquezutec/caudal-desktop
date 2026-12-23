@@ -1,0 +1,111 @@
+.budgets__month {
+  min-width: 9.5em;
+  text-align: center;
+  font-weight: var(--font-weight-button);
+}
+
+.budgets__actions,
+.budgets__bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-xs) var(--spacing-md);
+}
+
+.budgets__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-md) var(--spacing-lg);
+}
+
+.budgets__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-lg);
+}
+
+.budgets__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.budgets__amounts {
+  color: var(--color-secondary-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.budgets__amounts strong {
+  color: var(--color-primary-ink);
+}
+
+.budgets__track {
+  position: relative;
+  margin: 3px 0;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--color-hover);
+}
+
+.budgets__fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--color-good);
+}
+
+.budgets__fill-close {
+  background: var(--color-accent-fill);
+}
+
+.budgets__fill-over {
+  background: var(--color-critical-text);
+}
+
+.budgets__pace {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: var(--color-primary-ink);
+  opacity: 0.55;
+}
+
+.budgets__left,
+.budgets__note {
+  font-size: var(--font-size-caption);
+  color: var(--color-secondary-ink);
+}
+
+.budgets__left-over {
+  color: var(--color-critical-text);
+  font-weight: 600;
+}
+
+.budgets__links {
+  display: flex;
+  gap: var(--spacing-md);
+  margin-left: auto;
+}
+
+.budgets__missing,
+.budgets__brief {
+  list-style: none;
+}
+
+.budgets__missing li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: var(--spacing-lg);
+  padding: 4px 0;
+}
+
+.budgets__missing-amount {
+  font-variant-numeric: tabular-nums;
+}
+
+.budgets__brief li {
+  padding: 5px 0;
+}

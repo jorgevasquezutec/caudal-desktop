@@ -1,5 +1,7 @@
 use super::attachments::Attachments;
 use super::recategorize;
+use super::refund::Refund;
+use super::split::Split;
 use super::table::title_of;
 use crate::ui::kit::{parse_amount, parse_rate, Button, DateField, Inspector, Segmented, TextField, Variant};
 use crate::ui::pickers::{parse_installments, AccountField, CategoryChips, ProviderField, RuleOffer, TagPicker};
@@ -165,7 +167,11 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
                 span { class: "recategorize-drawer__label", "Categoría" }
                 span { class: "recategorize-drawer__hint", "Se guarda al tocarla." }
                 CategoryChips { kind: m.kind, value: m.category_id.clone(), onpick: move |id| recategorize(app, &pick, id, offer) }
+                if m.refund_of.is_none() {
+                    Split { movement: m.clone() }
+                }
             }
+            Refund { movement: m.clone() }
             div {
                 span { class: "recategorize-drawer__label", "Etiquetas" }
                 span { class: "recategorize-drawer__hint", "Se guardan al tocarlas. No cambian la categoría." }
@@ -260,7 +266,7 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
                     }
                 }
             }
-            if m.kind == MovementKind::Income {
+            if m.kind == MovementKind::Income && m.refund_of.is_none() {
                 NotPaidYet { movement_id: m.id.clone(), onclose }
             }
             Attachments { movement_id: m.id.clone(), deductible: m.kind == MovementKind::Expense }
