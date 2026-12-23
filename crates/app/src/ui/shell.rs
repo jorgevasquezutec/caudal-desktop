@@ -1,28 +1,97 @@
 //! Marco de la app: menú lateral, pantalla activa, avisos y preguntas.
 
+use crate::jobs::upkeep;
 use crate::paths;
-use crate::ui::kit::{cx, ConfirmHost, Logo, NoticeHost};
+use crate::ui::files::pick;
+use crate::ui::kit::{cx, Button, Card, ConfirmHost, Logo, NoticeHost, Variant};
 use crate::ui::pages;
 use crate::ui::state::{use_app, App, MovementsQuery, Route};
 use crate::ui::work::Work;
 use caudal_core::services::proposals;
+use caudal_core::Db;
 use dioxus::prelude::*;
+use std::path::PathBuf;
 use std::time::Duration;
 
 const COLLAPSED: &str = "ui.sidebar_collapsed";
 
 #[component]
 pub fn Shell() -> Element {
-    let opened = use_hook(|| paths::open_database().map(|db| App::new(db, paths::data_dir())));
-    match opened {
+    let start = |db| App::new(db, paths::data_dir());
+    let mut opened = use_signal(|| paths::open_database().map(start));
+    match opened() {
         Ok(app) => rsx! { Ready { app } },
-        Err(e) => rsx! {
-            main { class: "page__empty", role: "alert",
-                p { class: "page__empty-title", "No se pudo abrir tu base de datos" }
-                p { "{e}" }
-                p { class: "page__hint", "{paths::database().display()}" }
+        Err(reason) => rsx! { Broken { reason, onopen: move |db| opened.set(Ok(start(db))) } },
+    }
+}
+
+/// La base no abre: se puede volver a una copia sin salir de aquí.
+#[component]
+fn Broken(reason: String, onopen: EventHandler<Db>) -> Element {
+    let mut error = use_signal(|| reason);
+    let copies = upkeep::backups(&paths::data_dir());
+    let mut restore = move |copy: PathBuf| match paths::recover_database(&copy) {
+        Ok(db) => onopen.call(db),
+        Err(e) => error.set(format!("Esa copia no sirvió: {e}")),
+    };
+    rsx! {
+        main { class: "broken__page",
+            Card { title: "No se pudo abrir tu base de datos",
+                p { class: "gmail__lead", role: "alert", "{error}" }
+                p { class: "gmail__lead", "Puedes volver a una copia. Lo que no abre se aparta en la misma carpeta, no se borra:" }
+                code { class: "settings__path", "{paths::database().display()}" }
+                if copies.is_empty() {
+                    p { class: "gmail__lead", "No hay copias automáticas en esta computadora." }
+                }
+                ul { class: "gmail__issuer-list",
+                    for path in copies {
+                        {
+                            let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                            rsx! {
+                                li { key: "{name}", class: "gmail__issuer-row",
+                                    span { class: "gmail__connection-meta", "{name}" }
+                                    button {
+                                        r#type: "button",
+                                        class: "gmail__disconnect-btn",
+                                        aria_label: "Restaurar {name}",
+                                        onclick: move |_| restore(path.clone()),
+                                        "Restaurar"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                div { class: "gmail__actions",
+                    Button {
+                        variant: Variant::Secondary,
+                        onclick: move |_| match paths::open_database() {
+                            Ok(db) => onopen.call(db),
+                            Err(e) => error.set(e),
+                        },
+                        "Intentar otra vez"
+                    }
+                    Button {
+                        variant: Variant::Secondary,
+                        onclick: move |_| async move {
+                            if let Some(path) = pick("Copias de Caudal", &["db"]).await.into_iter().next() {
+                                restore(path);
+                            }
+                        },
+                        "Elegir otra copia"
+                    }
+                    Button {
+                        variant: Variant::Secondary,
+                        onclick: move |_| {
+                            if let Err(e) = crate::opener::open(paths::data_dir()) {
+                                error.set(format!("No se pudo abrir: {e}"));
+                            }
+                        },
+                        "Abrir la carpeta"
+                    }
+                }
             }
-        },
+        }
     }
 }
 

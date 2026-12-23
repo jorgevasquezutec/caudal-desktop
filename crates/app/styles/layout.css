@@ -39,3 +39,10 @@
     padding-bottom: calc(var(--spacing-md) + 72px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* Cuando la base no abre no hay menú: solo cómo recuperarla. */
+.broken__page {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: var(--spacing-xl);
+}

@@ -48,6 +48,35 @@ impl Db {
         Self::init(conn)
     }
 
+    /// La base de `path` no abre: la aparta, sin borrarla, y pone `copy` en su lugar.
+    /// Si la copia tampoco sirve, deja todo como estaba.
+    pub fn recover(path: &Path, copy: &Path) -> Result<Self> {
+        let aside = path.with_file_name(format!("caudal-apartada-{}.db", Utc::now().timestamp()));
+        let with = |base: &Path, end: &str| {
+            let mut name = base.as_os_str().to_owned();
+            name.push(end);
+            std::path::PathBuf::from(name)
+        };
+        let swap = |from: &Path, to: &Path| -> std::io::Result<()> {
+            for end in ["", "-wal", "-shm"] {
+                match std::fs::rename(with(from, end), with(to, end)) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                    _ => {}
+                }
+            }
+            Ok(())
+        };
+        swap(path, &aside)?;
+        let restored = Self::open(path).and_then(|mut db| db.restore_from(copy).map(|()| db));
+        if restored.is_err() {
+            for end in ["", "-wal", "-shm"] {
+                let _ = std::fs::remove_file(with(path, end));
+            }
+            swap(&aside, path)?;
+        }
+        restored
+    }
+
     pub fn in_memory() -> Result<Self> {
         Self::init(Connection::open_in_memory()?)
     }
@@ -254,6 +283,28 @@ mod tests {
         assert_eq!(db.setting("a").unwrap(), Some(1), "un intento fallido no toca nada");
     }
 
+    #[test]
+    fn si_la_base_se_dano_se_aparta_y_entra_una_copia() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, copy) = (dir.path().join("caudal.db"), dir.path().join("copia.db"));
+        let db = Db::open(&path).unwrap();
+        db.set_setting("a", &1).unwrap();
+        db.backup_to(&copy).unwrap();
+        drop(db);
+        let garbage = "basura ".repeat(2_000);
+        std::fs::write(&path, &garbage).unwrap();
+        assert!(Db::open(&path).is_err());
+
+        let bad = dir.path().join("mala.db");
+        std::fs::write(&bad, "nada").unwrap();
+        assert!(Db::recover(&path, &bad).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), garbage, "no se pierde ni lo dañado");
+
+        assert_eq!(Db::recover(&path, &copy).unwrap().setting("a").unwrap(), Some(1));
+        assert_eq!(Db::open(&path).unwrap().setting("a").unwrap(), Some(1));
+        let aside = std::fs::read_dir(dir.path()).unwrap().flatten().find(|e| e.file_name().to_string_lossy().contains("apartada"));
+        assert_eq!(std::fs::read_to_string(aside.unwrap().path()).unwrap(), garbage);
+    }
 
     #[test]
     fn al_actualizar_guarda_una_copia_y_no_abre_lo_mas_nuevo() {

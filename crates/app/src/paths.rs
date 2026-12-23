@@ -1,7 +1,7 @@
 //! Dónde vive todo: una sola carpeta por persona, fácil de respaldar.
 
 use caudal_core::Db;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// `CAUDAL_DATA_DIR` permite usar otra carpeta (un disco cifrado, una prueba).
 pub fn data_dir() -> PathBuf {
@@ -18,8 +18,16 @@ pub fn database() -> PathBuf {
 /// Abre la base; la primera vez también crea la carpeta.
 pub fn open_database() -> Result<Db, String> {
     std::fs::create_dir_all(data_dir()).map_err(|e| e.to_string())?;
-    let db = Db::open(&database()).map_err(|e| e.to_string())?;
+    Db::open(&database()).map(ready).map_err(|e| e.to_string())
+}
+
+/// Pone una copia en lugar de una base que no abre. La que no abre se aparta.
+pub fn recover_database(copy: &Path) -> Result<Db, String> {
+    Db::recover(&database(), copy).map(ready).map_err(|e| e.to_string())
+}
+
+fn ready(db: Db) -> Db {
     #[cfg(feature = "e2e")]
     let db = crate::e2e_bridge::fix_clock(db);
-    Ok(db)
+    db
 }

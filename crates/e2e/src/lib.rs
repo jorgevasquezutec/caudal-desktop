@@ -64,10 +64,14 @@ impl App {
         Self { child, link, env, dir }
     }
 
-    /// Cierra y vuelve a abrir con los mismos datos.
-    pub fn reopen(&mut self) {
+    pub fn close(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+
+    /// Cierra y vuelve a abrir con los mismos datos.
+    pub fn reopen(&mut self) {
+        self.close();
         (self.child, self.link) = start(self.dir.path(), &self.env);
     }
 

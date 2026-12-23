@@ -83,3 +83,25 @@ fn guarda_una_copia_al_dia_sin_pedirla() {
     app.go("ajustes").click("Copias automáticas de los últimos días").see("caudal-20");
     assert_eq!(total(&Db::open(&expected).unwrap()), total(&app.db()));
 }
+
+#[test]
+fn si_la_base_no_abre_se_vuelve_a_una_copia() {
+    let mut app = App::open(demo);
+    let today = app.db().today();
+    app.until("se guarda la copia del día", |db| {
+        let dir = std::path::Path::new(db.conn.path().unwrap()).with_file_name("respaldos");
+        dir.join(format!("caudal-{today}.db")).exists()
+    });
+    let dir = app.data_dir().to_owned();
+    app.close();
+    for name in ["caudal.db-wal", "caudal.db-shm"] {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
+    std::fs::write(dir.join("caudal.db"), "basura ".repeat(5_000)).unwrap();
+    app.reopen();
+    app.see("No se pudo abrir tu base de datos").click("Intentar otra vez").see("No se pudo abrir");
+    app.click(&format!("Restaurar caudal-{today}")).see("Resumen");
+    app.go("movimientos").see("CAFE DEL PARQUE");
+    let aside = std::fs::read_dir(&dir).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("caudal-apartada"));
+    assert!(aside, "lo dañado no se borra");
+}
