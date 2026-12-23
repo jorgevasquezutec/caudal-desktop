@@ -4,10 +4,10 @@
 
 use super::email_text::cents;
 use super::spanish_dates::{month_by_abbrev, number};
-use super::{first_pdf, is_from, re, ParsedMovement, ParserDeps, RawEmail};
+use super::{first_pdf, is_from, re, CardContent, ParsedMovement, ParserDeps, RawEmail};
 use crate::dates::lima_instant;
 use crate::models::MovementKind;
-use crate::money::Currency;
+use crate::money::{format_money, Cents, Currency};
 use chrono::NaiveDate;
 
 pub(super) struct CardStatement {
@@ -17,7 +17,7 @@ pub(super) struct CardStatement {
     secret: &'static str,
     issuer: &'static str,
     recognizes: fn(&str) -> bool,
-    parse: fn(&str) -> Result<Vec<ParsedMovement>, String>,
+    parse: fn(&str) -> Result<CardContent, String>,
 }
 
 pub(super) static CARD_STATEMENTS: [CardStatement; 2] = [
@@ -48,7 +48,7 @@ impl CardStatement {
             && first_pdf(email).is_some()
     }
 
-    pub fn read(&self, email: &RawEmail, deps: &dyn ParserDeps) -> Result<Vec<ParsedMovement>, String> {
+    pub fn read(&self, email: &RawEmail, deps: &dyn ParserDeps) -> Result<CardContent, String> {
         let pdf = first_pdf(email).ok_or("El correo no trae el PDF adjunto")?;
         let secret = deps
             .statement_secret(self.secret)
@@ -56,17 +56,18 @@ impl CardStatement {
         self.parse(&deps.pdf_layout(&pdf.data, Some(&secret))?)
     }
 
-    fn parse(&self, text: &str) -> Result<Vec<ParsedMovement>, String> {
-        let movements = (self.parse)(text)?;
-        if movements.is_empty() {
-            return Err(format!("No se encontraron consumos en el estado de cuenta de {}", self.issuer));
+    fn parse(&self, text: &str) -> Result<CardContent, String> {
+        let card = (self.parse)(text)?;
+        if card.movements.is_empty() {
+            let nothing = || format!("No se encontraron consumos en el estado de cuenta de {}", self.issuer);
+            return Err(card.notice.unwrap_or_else(nothing));
         }
-        Ok(movements)
+        Ok(card)
     }
 }
 
 /// Estado de tarjeta subido como archivo. `None` = formato no reconocido.
-pub fn parse_card_statement(text: &str) -> Option<Result<Vec<ParsedMovement>, String>> {
+pub fn parse_card_statement(text: &str) -> Option<Result<CardContent, String>> {
     CARD_STATEMENTS.iter().find(|s| (s.recognizes)(text)).map(|s| s.parse(text))
 }
 
@@ -116,25 +117,53 @@ fn purchase(
 
 // iO --------------------------------------------------------------------------
 
-// Solo esta sección produce movimientos. "Consumos en cuotas" llegó vacía en la
-// única muestra real que se ha visto, así que su formato no está verificado.
 const IO_PURCHASES: &str = "consumos directos (sin cuotas)";
-const IO_OTHER_SECTIONS: [&str; 2] = ["abonos", "consumos en cuotas"];
+/// Llegó vacía en la única muestra real que se ha visto, así que su formato no está
+/// verificado: si trae algo, se avisa en vez de callarlo o de adivinar.
+const IO_INSTALLMENTS: &str = "consumos en cuotas";
+const IO_PAYMENTS: &str = "abonos";
 
-fn parse_io(text: &str) -> Result<Vec<ParsedMovement>, String> {
+#[derive(Clone, Copy, PartialEq)]
+enum IoSection {
+    Purchases,
+    Installments,
+    Other,
+}
+
+/// Lo que dice el subtotal frente a lo que se leyó; `None` si cuadra.
+fn mismatch(line: &str, columns: Columns, read: &[ParsedMovement]) -> Option<String> {
+    re!(r"[0-9,]+\.[0-9]{2}").find_iter(line).find_map(|m| {
+        let said = cents(m.as_str())?;
+        let currency = columns.currency_at(column(line, m.start()));
+        let sum: Cents = read.iter().filter(|r| r.currency == currency).map(|r| r.amount).sum();
+        (said != sum).then(|| {
+            let (said, sum) = (format_money(currency, said), format_money(currency, sum));
+            format!("El estado dice {said} en consumos y Caudal leyó {sum}: compáralo con el PDF.")
+        })
+    })
+}
+
+fn parse_io(text: &str) -> Result<CardContent, String> {
     let cycle = re!(r"([0-9]{2})/([0-9]{2})/([0-9]{4})\s+al\s+([0-9]{2})/([0-9]{2})/([0-9]{4})")
         .captures(text)
         .ok_or("No se pudo leer el ciclo de facturación del estado de cuenta")?;
 
-    let mut in_purchases = false;
-    let mut columns = None;
+    let mut section = IoSection::Other;
+    let mut columns: Option<Columns> = None;
     let mut movements = Vec::new();
+    let (mut installments, mut wrong_sum) = (0, None);
     for raw in text.lines() {
         // pdftotext marca cada página nueva con un salto de página pegado a la primera línea.
         let line = raw.trim_start_matches('\u{c}');
         let title = line.trim().to_lowercase();
-        if title == IO_PURCHASES || IO_OTHER_SECTIONS.contains(&title.as_str()) {
-            in_purchases = title == IO_PURCHASES;
+        let opens = match title.as_str() {
+            IO_PURCHASES => Some(IoSection::Purchases),
+            IO_INSTALLMENTS => Some(IoSection::Installments),
+            IO_PAYMENTS => Some(IoSection::Other),
+            _ => None,
+        };
+        if let Some(opened) = opens {
+            section = opened;
             continue;
         }
         if let (Some(soles), Some(dolares), true) =
@@ -143,14 +172,21 @@ fn parse_io(text: &str) -> Result<Vec<ParsedMovement>, String> {
             columns = Some(Columns { soles: column(line, soles), dolares: column(line, dolares) });
             continue;
         }
-        if !in_purchases {
+        if section == IoSection::Installments {
+            installments += usize::from(re!(r"^[0-9]{2}-[A-ZÉ]{3}\s").is_match(line));
+        }
+        if section != IoSection::Purchases {
+            continue;
+        }
+        if let (true, Some(columns)) = (title.starts_with("subtotal"), columns) {
+            wrong_sum = mismatch(line, columns, &movements);
             continue;
         }
         let Some(row) = re!(r"^([0-9]{2})-([A-ZÉ]{3})\s+(.+?)\s+([0-9,]+\.[0-9]{2})\s*$").captures(line) else {
             continue;
         };
         let Some(month) = month_by_abbrev(&row[2]) else { continue };
-        let columns: Columns =
+        let columns =
             columns.ok_or("No se pudo leer en qué moneda está cada consumo del estado de cuenta de Tarjeta iO")?;
         // Un ciclo dura a lo más un mes: el mes de la fila es el del inicio o el del fin.
         let year_group = if number(&cycle, 2) == Some(month) { 3 } else { 6 };
@@ -162,7 +198,13 @@ fn parse_io(text: &str) -> Result<Vec<ParsedMovement>, String> {
         let currency = columns.currency_at(column(line, row.get(4).map_or(0, |m| m.start())));
         movements.extend(purchase(date, &row[4], currency, &row[3], "iO")?);
     }
-    Ok(movements)
+    let unread = match installments {
+        0 => None,
+        1 => Some("Trae 1 consumo en cuotas que Caudal todavía no sabe leer: regístralo a mano.".to_owned()),
+        n => Some(format!("Trae {n} consumos en cuotas que Caudal todavía no sabe leer: regístralos a mano.")),
+    };
+    let notices: Vec<String> = unread.into_iter().chain(wrong_sum).collect();
+    Ok(CardContent { movements, notice: (!notices.is_empty()).then(|| notices.join(" ")) })
 }
 
 // Scotiabank ------------------------------------------------------------------
@@ -188,7 +230,7 @@ fn scotiabank_columns(text: &str) -> Option<Columns> {
     })
 }
 
-fn parse_scotiabank(text: &str) -> Result<Vec<ParsedMovement>, String> {
+fn parse_scotiabank(text: &str) -> Result<CardContent, String> {
     let columns = scotiabank_columns(text);
     // Fecha de compra, fecha de proceso, descripción, monto y un "-" final si es a favor.
     let row_pattern = re!(
@@ -215,7 +257,7 @@ fn parse_scotiabank(text: &str) -> Result<Vec<ParsedMovement>, String> {
         );
         movements.extend(purchase(date, &row[5], currency, &row[4], "Scotiabank")?);
     }
-    Ok(movements)
+    Ok(CardContent { movements, notice: None })
 }
 
 #[cfg(test)]
@@ -231,6 +273,7 @@ mod tests {
         parse_card_statement(text)
             .expect("formato conocido")
             .expect("se puede leer")
+            .movements
             .into_iter()
             .map(|m| {
                 assert_eq!(m.kind, MovementKind::Expense);
@@ -249,6 +292,21 @@ mod tests {
             rows(IO),
             [row("2026-05-27", "TIENDA DE PRUEBA", "PEN", "50.00"), row("2026-06-05", "OTRA TIENDA", "USD", "20.00")]
         );
+    }
+
+    #[test]
+    fn io_avisa_de_las_cuotas_que_no_sabe_leer_y_de_un_subtotal_que_no_cuadra() {
+        let notice = |text: &str| parse_card_statement(text).unwrap().unwrap().notice;
+        assert_eq!(notice(IO), None);
+        let head = "#CUOTAS   SOLES   DÓLARES\n";
+        let row = "\n10-JUN     TELEVISOR DE PRUEBA         3/12      150.00\n";
+        let with = notice(&IO.replace(head, &format!("{head}{row}"))).unwrap();
+        assert!(with.contains("1 consumo en cuotas"), "{with}");
+        let lost = notice(&IO.replace("27-MAY", "")).unwrap();
+        assert!(lost.contains("dice S/ 50.00 en consumos y Caudal leyó S/ 0.00"), "{lost}");
+        // Solo cuotas: no hay nada que registrar, y se dice por qué.
+        let only = IO.replace("27-MAY", "").replace("05-JUN", "").replace(head, &format!("{head}{row}"));
+        assert!(parse_card_statement(&only).unwrap().unwrap_err().contains("en cuotas"));
     }
 
     #[test]
@@ -283,7 +341,7 @@ mod tests {
         let sin_ciclo = IO.replace(" al ", " - ");
         assert!(parse_card_statement(&sin_ciclo).unwrap().unwrap_err().contains("ciclo"));
         let sin_filas = IO.replace("27-MAY", "").replace("05-JUN", "");
-        assert!(parse_card_statement(&sin_filas).unwrap().unwrap_err().contains("No se encontraron consumos"));
+        assert!(parse_card_statement(&sin_filas).unwrap().unwrap_err().contains("Caudal leyó S/ 0.00"));
     }
 
     #[test]

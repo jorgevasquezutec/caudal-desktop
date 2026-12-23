@@ -16,7 +16,7 @@ use caudal_core::money::{format_money, Cents, Currency};
 use caudal_core::services::insights::{cumulative_by_day, money_flow, top_merchants};
 use caudal_core::services::movements::{self, Filter, Pick};
 use caudal_core::services::reports::{self, CurrencySummary, GlobalPen, KindTotals, Slice, TrendPoint};
-use caudal_core::services::categories;
+use caudal_core::services::{categories, repeated};
 use chrono::Datelike;
 use dioxus::prelude::*;
 use std::collections::BTreeMap;
@@ -60,6 +60,11 @@ pub fn Dashboard() -> Element {
     let all_categories = app.read(categories::list)?;
     let summary = app.read(|db| Ok(reports::summarize(&items, &reports::category_names(db)?)))?;
     let trends = app.read(|db| reports::monthly_trends(db, end, TREND_MONTHS))?;
+    // Mientras nadie decida, los dos suman.
+    let twice = app.read(|db| {
+        let seen = |p: &repeated::Pair| month.is_none_or(|m| Period::of(p.from_bank.occurred_at) == m);
+        Ok(Some(repeated::pairs(db)?.iter().filter(|p| seen(p)).count()))
+    })?;
     // Soles si hay; si no, la moneda que haya.
     let primary = summary.currencies.first_key_value();
     let many = summary.currencies.len() > 1;
@@ -85,6 +90,13 @@ pub fn Dashboard() -> Element {
                         income: totals.income.total,
                         expense: totals.expense.total,
                         note: (many && summary.global.has_usd).then(|| global_note(&summary.global)),
+                        covered: many && may_cover(&summary.global),
+                        if let Some(n) = twice.filter(|n| *n > 0) {
+                            p { class: "month-summary__note",
+                                if n == 1 { "1 pago podría estar contado dos veces. " } else { "{n} pagos podrían estar contados dos veces. " }
+                                Button { variant: Variant::Link, onclick: move |_| app.go(Route::Review), "Revisarlos" }
+                            }
+                        }
                         if let Some(period) = month {
                             allocations::AllocationsSummary { period, currency }
                         }
@@ -159,10 +171,23 @@ pub fn Dashboard() -> Element {
 
 /// Lo que entró, lo que salió y lo que quedó, en una sola línea.
 #[component]
-fn MonthSummary(title: String, currency: Currency, income: Cents, expense: Cents, note: Option<String>, children: Element) -> Element {
+fn MonthSummary(
+    title: String,
+    currency: Currency,
+    income: Cents,
+    expense: Cents,
+    note: Option<String>,
+    /// Lo que falta en esta moneda puede haber salido de la otra.
+    covered: bool,
+    children: Element,
+) -> Element {
     let balance = income - expense;
     let good = balance.0 >= 0;
-    let (label, sign) = if good { ("Te quedó", "+") } else { ("Gastaste de más", "−") };
+    let (label, sign) = match (good, covered) {
+        (true, _) => ("Te quedó", "+"),
+        (false, true) => ("Saldo en esta moneda", "−"),
+        (false, false) => ("Gastaste de más", "−"),
+    };
     rsx! {
         section { class: "month-summary__panel dashboard__wide",
             div { class: "month-summary__top",
@@ -182,7 +207,7 @@ fn MonthSummary(title: String, currency: Currency, income: Cents, expense: Cents
                             class: cx(&[
                                 ("month-summary__amount month-summary__balance", true),
                                 ("month-summary__income", good),
-                                ("month-summary__negative", !good),
+                                ("month-summary__negative", !good && !covered),
                             ]),
                             "{sign}{format_money(currency, balance.abs())}"
                         }
@@ -197,10 +222,15 @@ fn MonthSummary(title: String, currency: Currency, income: Cents, expense: Cents
     }
 }
 
+/// ¿Los dólares alcanzan a cubrir lo que falta en soles, o no se sabe?
+fn may_cover(global: &GlobalPen) -> bool {
+    global.unconverted_usd > 0 || global.income >= global.expense
+}
+
 /// El saldo si los dólares se cuentan en soles. Siempre aproximado: usa la tasa
 /// guardada en cada movimiento, y los que no tienen quedan fuera.
 fn global_note(global: &GlobalPen) -> String {
-    let mut note = format!("Con dólares al TC SUNAT: saldo ≈ {}", signed(Currency::Pen, global.income - global.expense));
+    let mut note = format!("Con dólares, al tipo de cambio de cada movimiento: saldo ≈ {}", signed(Currency::Pen, global.income - global.expense));
     if global.unconverted_usd > 0 {
         note += &format!(" · {} mov. USD sin TC", global.unconverted_usd);
     }

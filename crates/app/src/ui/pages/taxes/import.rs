@@ -38,7 +38,7 @@ fn receipts_result(r: &Imported) -> Vec<String> {
         [
             count(c.linked, "se unió a un ingreso que ya tenías.", "se unieron a ingresos que ya tenías."),
             count(c.receivables, "quedó en Por cobrar: aún no vemos su pago.", "quedaron en Por cobrar: aún no vemos sus pagos."),
-            count(c.movements_created, "creó un ingreso por su neto. Está en Por revisar.", "crearon ingresos por su neto. Están en Por revisar."),
+            count(r.unsettled, "es antiguo y no tiene su ingreso: dinos abajo si ya te lo pagaron.", "son antiguos y no tienen su ingreso: dinos abajo si ya te los pagaron."),
             count(c.movements_excluded, "ingreso dejó de contar porque su recibo se anuló.", "ingresos dejaron de contar porque sus recibos se anularon."),
         ]
         .into_iter()
@@ -177,13 +177,14 @@ mod tests {
     #[test]
     fn cuenta_lo_que_paso_con_los_recibos() {
         let reconciled = Reconciled { linked: 1, receivables: 2, ..Default::default() };
-        let r = Imported { created: 3, updated: 1, reconciled, warnings: vec![] };
+        let r = Imported { created: 3, updated: 1, reconciled, unsettled: 1, warnings: vec![] };
         assert_eq!(
             receipts_result(&r),
             [
                 "3 recibos nuevos y 1 recibo que ya estaba.",
                 "1 se unió a un ingreso que ya tenías.",
                 "2 quedaron en Por cobrar: aún no vemos sus pagos.",
+                "1 es antiguo y no tiene su ingreso: dinos abajo si ya te lo pagaron.",
             ]
         );
         assert!(receipts_result(&Imported::default()).is_empty());

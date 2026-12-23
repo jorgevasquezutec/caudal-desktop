@@ -174,6 +174,7 @@ fn search(db: &Db, a: &SearchArgs) -> Result<Value> {
     };
     let total = movements::count(db, &filter)?;
     let every = reports::summary(db, &filter)?;
+    let left_out = movements::count(db, &Filter { excluded: Some(true), ..filter.clone() })?;
     let rows = movements::list(db, &Filter { limit: Some(limit), ..filter })?;
     let names = reports::category_names(db)?;
     Ok(json!({
@@ -182,6 +183,8 @@ fn search(db: &Db, a: &SearchArgs) -> Result<Value> {
         // Ya sumado: un modelo chico se equivoca hasta con dos montos.
         "sumOfThese": sums(&reports::summarize(&rows, &names)),
         "sumOfTotal": sums(&every),
+        // Con include_excluded salen en la lista, pero ninguna suma los cuenta.
+        "notInAnySum": if a.include_excluded { left_out } else { 0 },
         "movements": rows.iter().map(|m| row(m, &names)).collect::<Vec<_>>(),
     }))
 }
@@ -276,7 +279,7 @@ fn tax_year(db: &Db, year: i32) -> Result<Value> {
         .map(|m| {
             json!({
                 "period": m.period, "receipts": m.receipt_count, "grossPen": m.gross_pen, "withheldPen": m.withheld_pen,
-                "advancePen": m.advance_pen, "duePen": m.due_pen, "status": m.status, "dueDate": m.due_date,
+                "uncollectedPen": m.uncollected_pen, "usdNotCounted": m.foreign_count, "advancePen": m.advance_pen, "duePen": m.due_pen, "status": m.status, "dueDate": m.due_date,
                 "paid": m.paid.as_ref().map(|p| json!({"amount": p.amount, "paidOn": p.paid_on, "source": p.source})),
             })
         })
@@ -295,7 +298,7 @@ fn tax_year(db: &Db, year: i32) -> Result<Value> {
             // El RUC no hace falta para responder: no sale de aquí.
             "hasRuc": t.ruc.is_some(), "rate": t.rate, "monthlyThresholdPen": t.monthly_threshold_pen,
             "annualThresholdPen": t.annual_threshold_pen, "suspendedFrom": t.suspended_from, "grossPen": t.gross_pen,
-            "withheldPen": t.withheld_pen, "duePen": t.due_pen, "months": months,
+            "withheldPen": t.withheld_pen, "estimatedDuePen": t.due_pen, "recordedPaidPen": t.paid_pen, "months": months,
         },
         "deduction3Uit": {
             "uitPen": d.uit_value, "capPen": d.cap_pen, "deductiblePen": d.deductible_pen, "countedPen": d.counted_pen,

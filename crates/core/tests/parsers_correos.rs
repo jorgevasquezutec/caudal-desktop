@@ -90,6 +90,7 @@ fn check(email: &RawEmail, (parser, kind, amount, currency, who, when, provider)
             occurred_at: from_iso(when).unwrap(),
             provider: provider.into(),
         }],
+        notice: None,
     };
     assert_eq!(interpret(email), expected);
 }
@@ -563,7 +564,7 @@ fn estado_de_cuenta_de_io_y_de_scotiabank_por_correo() {
         (SCOTIABANK, SCOTIABANK_SUBJECT, "scotiabank-estado-cuenta.txt", "scotiabank-estado-cuenta", "Scotiabank", 4),
     ] {
         match interpret_email(&with_pdf(from, subject), &[], &pdf_with(&fixture(file))) {
-            Outcome::Movements { matched_by, movements } => {
+            Outcome::Movements { matched_by, movements, notice: None } => {
                 assert_eq!((matched_by.as_str(), movements.len()), (parser, count));
                 assert!(movements.iter().all(|m| m.provider == provider && m.kind == Expense));
                 assert!(!movements.iter().any(|m| m.counterparty.as_deref().unwrap_or("").contains("PAGO")));
@@ -643,7 +644,6 @@ fn busca_solo_a_los_remitentes_conocidos() {
     assert_eq!(
         domains,
         [
-            "acmsnet.org",
             "bancofalabella.com",
             "bbva.com.pe",
             "dinersenlinea.pe",
@@ -653,7 +653,8 @@ fn busca_solo_a_los_remitentes_conocidos() {
             "scotiabank.com.pe",
         ]
     );
-    assert!(gmail_query().starts_with("from:acmsnet.org OR from:bancofalabella.com OR "));
+    assert!(gmail_query().starts_with("from:bancofalabella.com OR from:bbva.com.pe OR "));
+    assert!(!domains.contains(&caudal_core::parsers::DONATION_SENDER), "no a todos les interesa");
     assert_eq!(gmail_query().matches(" OR ").count(), domains.len() - 1);
     assert_eq!(graph_search(), format!("\"{}\"", gmail_query()));
 }

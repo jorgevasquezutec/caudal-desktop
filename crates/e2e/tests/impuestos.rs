@@ -72,16 +72,25 @@ fn pega_sus_recibos_y_ve_cuanto_y_cuando_paga() {
     assert!(rhe::list(&app.db(), None).unwrap().is_empty());
     app.fill("Lo que copiaste de SUNAT", &two_months()).click("Importar");
     app.see("4 recibos nuevos.").see("1 se unió a un ingreso que ya tenías.");
-    app.see("1 quedó en Por cobrar: aún no vemos su pago.").see("1 creó un ingreso por su neto. Está en Por revisar.");
+    app.see("1 quedó en Por cobrar: aún no vemos su pago.").see("1 es antiguo y no tiene su ingreso: dinos abajo si ya te lo pagaron.");
     // Repetir no duplica.
     app.fill("Lo que copiaste de SUNAT", &two_months()).click("Importar").see("4 recibos que ya estaban.").click("Cerrar");
+
+    // De uno de octubre no se supone nada: lo dice la persona.
+    assert_eq!(all(&app.db()).len(), 1);
+    app.see("1 recibo antiguo no tiene su ingreso").see("E001-18 · ESTUDIO NORTE S.A.C.");
+    app.click("Todavía me los deben").see("1 recibo pasó a Por cobrar").dont_see("1 recibo antiguo");
+    app.click("Deshacer").see("1 recibo antiguo no tiene su ingreso");
+    app.check("Recibo E001-18", false).check("Recibo E001-18", true).click("Ya me los pagaron");
+    app.see("1 ingreso registrado con la fecha de su recibo").dont_see("1 recibo antiguo");
 
     app.see("Por noviembre te toca pagar S/ 673.02").see("8 % de S/ 11,214.26 cobrados = S/ 897.14, menos S/ 224.12 de retenciones.");
     app.see("Falta tu RUC").dont_see("figura sin pagar");
     app.fill("Tu RUC", "123").click("Guardar RUC").see("El RUC tiene 11 dígitos");
     app.fill("Tu RUC", RUC).click("Guardar RUC").see("vence el 21 dic").see("RUC 10123456783");
     app.see("Octubre figura sin pagar: S/ 720.00, venció el 18 nov.");
-    app.see("llevas S/ 20,214.26 cobrados, S/ 224.12 retenidos y S/ 1,393.02 en pagos a cuenta");
+    app.see("llevas S/ 20,214.26 cobrados y S/ 224.12 retenidos. Te tocaba pagar a cuenta S/ 1,393.02 y figuran S/ 0.00 pagados");
+    app.see("S/ 2,801.50 no tienen un pago registrado");
     app.see("2 recibos · 1 anulado").see("Revertido: no cuenta");
     app.click("Declarar y pagar en SOL");
     assert!(app.opened().starts_with("https://e-menu.sunat.gob.pe/"));
@@ -111,12 +120,18 @@ fn marca_corrige_y_deshace_un_pago() {
 
     app.click("¿Ya pagaste octubre?").click("Guardar pago").click("Corregir el pago de octubre").see("Corregir pago de octubre");
     app.fill("Monto pagado", "700.50").click("Guardar pago").see("S/ 700.50 el 10 dic · marcado por ti");
+    app.see("Pagaste S/ 19.50 menos que el estimado").see("figuran S/ 700.50 pagados");
     let saved = paid(&app.db(), 10).unwrap();
     assert_eq!((saved.amount, saved.source), (Cents(70_050), PaymentSource::Manual));
     app.click("Corregir el pago de octubre").click("Quitar: no lo pagué").see("Octubre figura sin pagar");
 
+    // Pagar noviembre no da por pagado octubre.
+    app.click("Ya lo pagué").see("Marcar pago de noviembre").click("Guardar pago");
+    app.see("S/ 673.02 el 10 dic · marcado por ti").see("Por octubre te toca pagar S/ 720.00 · venció el 18 nov");
+    app.click("Ya lo pagué").see("Marcar pago de octubre").click("Guardar pago");
+
     // El titular también lo deshace.
-    app.click("Ya lo pagué").see("Marcar pago de noviembre").click("Guardar pago").see("Noviembre pagado el 10 dic · S/ 673.02");
+    app.see("Noviembre pagado el 10 dic · S/ 673.02");
     app.click("Deshacer: aún no lo pagué").see("Por noviembre te toca pagar");
     assert_eq!(paid(&app.db(), 11), None);
 }
@@ -248,7 +263,7 @@ fn un_anio_cerrado_se_resume_solo_si_se_puede_calcular() {
     app.go("impuestos");
     let old = |year: i32, n: &str| receipt(&format!("10/02/{year}"), n, "NO ANULADO", "CLIENTE S.A.C.", "9,000.00", "0.00", "9,000.00");
     paste(&mut app, &[old(2025, "E001-9"), old(2024, "E001-3")].join("\n"));
-    app.see("2 recibos nuevos.").click("Cerrar").click("2025").see("En 2025 los pagos a cuenta sumaron S/ 720.00");
-    app.see("En 2025 sumaste S/ 9,000.00 cobrados, S/ 0.00 retenidos y S/ 720.00 en pagos a cuenta.");
-    app.click("2024").see("En 2024 los pagos a cuenta sumaron S/ 720.00").see("con la UIT de ese año");
+    app.see("2 recibos nuevos.").click("Cerrar").click("2025").see("En 2025 te tocaba pagar a cuenta S/ 720.00").see("En Caudal figuran S/ 0.00 pagados");
+    app.see("En 2025 sumaste S/ 9,000.00 cobrados y S/ 0.00 retenidos. Te tocaba pagar a cuenta S/ 720.00 y figuran S/ 0.00 pagados.");
+    app.click("2024").see("En 2024 te tocaba pagar a cuenta S/ 720.00").see("con la UIT de ese año");
 }

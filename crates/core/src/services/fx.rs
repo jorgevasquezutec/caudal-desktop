@@ -45,6 +45,25 @@ pub fn on(db: &Db, date: NaiveDate) -> Result<Option<Rate>> {
         .and_then(|(rate, d, source)| Some(Rate { rate, date: parse_date(&d)?, source })))
 }
 
+/// Tipo de cambio compra vigente en una fecha: con él convierte SUNAT lo que se
+/// cobra en dólares.
+pub fn buying(db: &Db, date: NaiveDate) -> Result<Option<FxRate>> {
+    Ok(db
+        .conn
+        .query_row(
+            "select buy from exchange_rates where rate_date <= ?1 and rate_date >= ?2 order by rate_date desc limit 1",
+            [date.to_string(), (date - Duration::days(LOOKBACK_DAYS)).to_string()],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// La tasa que la persona escribió en un movimiento, si no es la de SUNAT.
+pub fn written(db: &Db, movement_id: &str) -> Result<Option<FxRate>> {
+    let sql = "select fx_rate from movements where id = ?1 and fx_rate_source = 'manual'";
+    Ok(db.conn.query_row(sql, [movement_id], |r| r.get(0)).optional()?.flatten())
+}
+
 /// Tasa que se guarda con un movimiento: la que escribió el usuario o la de SUNAT.
 pub fn resolve(db: &Db, currency: Currency, at: DateTime<Utc>, manual: Option<FxRate>) -> Result<Option<Rate>> {
     if currency != Currency::Usd {
@@ -201,5 +220,19 @@ mod tests {
         let m = movements::update(&db, &m.id, Patch { occurred_at: Some(lima_noon(d("2026-07-14"))), ..Default::default() })
             .unwrap();
         assert_eq!((m.fx_rate, m.fx_rate_date), (Some(FxRate(37_500)), Some(d("2026-07-14"))));
+    }
+
+    #[test]
+    fn la_tasa_escrita_se_conserva_al_mover_la_fecha_y_se_puede_quitar() {
+        let db = db();
+        save(&db, d("2026-07-14"), FxRate(37_000), FxRate(37_500)).unwrap();
+        let m = movements::create(&db, usd("2026-07-10")).unwrap();
+        let change = |patch: Patch| movements::update(&db, &m.id, patch).unwrap().fx_rate;
+        assert_eq!(change(Patch { fx_rate: Some(Some(FxRate(36_000))), ..Default::default() }), Some(FxRate(36_000)));
+        let moved = Patch { occurred_at: Some(lima_noon(d("2026-07-14"))), ..Default::default() };
+        assert_eq!(change(moved), Some(FxRate(36_000)), "la escribió la persona");
+        assert_eq!(change(Patch { fx_rate: Some(None), ..Default::default() }), Some(FxRate(37_500)), "vuelve la de SUNAT");
+        assert_eq!(buying(&db, d("2026-07-16")).unwrap(), Some(FxRate(37_000)));
+        assert_eq!(buying(&db, d("2026-07-13")).unwrap(), None);
     }
 }

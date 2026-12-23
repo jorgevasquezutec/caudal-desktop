@@ -1,7 +1,7 @@
 use super::attachments::Attachments;
 use super::recategorize;
 use super::table::title_of;
-use crate::ui::kit::{parse_amount, parse_rate, Button, DateField, Inspector, TextField, Variant};
+use crate::ui::kit::{parse_amount, parse_rate, Button, DateField, Inspector, Segmented, TextField, Variant};
 use crate::ui::pickers::{CategoryChips, ProviderField, RuleOffer, TagPicker};
 use crate::ui::state::{use_app, App, Route};
 use caudal_core::dates::{lima_date, lima_time};
@@ -40,6 +40,8 @@ pub fn ask_delete(app: App, m: &Movement, onclose: Option<EventHandler<()>>) {
 /// Lo que se edita con el botón, como texto.
 #[derive(Clone, PartialEq)]
 struct Form {
+    kind: MovementKind,
+    currency: Currency,
     amount: String,
     day: Option<NaiveDate>,
     who: String,
@@ -51,6 +53,8 @@ struct Form {
 impl Form {
     fn of(m: &Movement) -> Self {
         Self {
+            kind: m.kind,
+            currency: m.currency,
             amount: m.amount.to_string(),
             day: Some(lima_date(m.occurred_at)),
             who: m.counterparty.clone().unwrap_or_default(),
@@ -99,8 +103,9 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
         let Some(on) = typed.day else {
             return error.set(Some("Elige una fecha".into()));
         };
-        let new_rate = parse_rate(&typed.rate);
-        if text(&typed.rate).is_some() && new_rate.is_none() {
+        let dollars = typed.currency == Currency::Usd;
+        let new_rate = parse_rate(&typed.rate).filter(|_| dollars);
+        if dollars && text(&typed.rate).is_some() && new_rate.is_none() {
             return error.set(Some("Escribe un tipo de cambio válido, como 3.75".into()));
         }
         // Mover el día conserva la hora que vino del banco.
@@ -111,7 +116,10 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
             counterparty: Some(text(&typed.who)),
             note: Some(text(&typed.note)),
             provider: Some(text(&typed.provider)),
-            fx_rate: new_rate.filter(|r| Some(*r) != original.fx_rate),
+            // Vacío = volver a la de SUNAT.
+            fx_rate: (dollars && new_rate != original.fx_rate).then_some(new_rate),
+            kind: Some(typed.kind),
+            currency: Some(typed.currency),
             ..Default::default()
         };
         match app.try_write(|db| movements::update(db, &original.id, patch)) {
@@ -151,6 +159,20 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
                 }
             }
             div { class: "recategorize-drawer__edit-row",
+                Segmented {
+                    label: "Tipo de movimiento",
+                    options: vec![(MovementKind::Expense, "Gasto"), (MovementKind::Income, "Ingreso")],
+                    value: form.read().kind,
+                    onchange: move |k| form.write().kind = k,
+                }
+                Segmented {
+                    label: "Moneda",
+                    options: vec![(Currency::Pen, "S/"), (Currency::Usd, "US$")],
+                    value: form.read().currency,
+                    onchange: move |c| form.write().currency = c,
+                }
+            }
+            div { class: "recategorize-drawer__edit-row",
                 TextField { label: "Monto", value: form.read().amount.clone(), oninput: move |v| form.write().amount = v }
                 div {
                     DateField { label: "Fecha", value: form.read().day, onchange: move |d| form.write().day = d }
@@ -159,7 +181,7 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
                     }
                 }
             }
-            if m.currency == Currency::Usd {
+            if form.read().currency == Currency::Usd {
                 TextField { label: "Tipo de cambio (S/ por US$)", placeholder: "Usar SUNAT", value: form.read().rate.clone(), oninput: move |v| form.write().rate = v }
             }
             TextField {
@@ -180,7 +202,10 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
                     checked: m.excluded,
                     onchange: move |e| {
                         let patch = Patch { excluded: Some(e.checked()), ..Default::default() };
-                        app.write(|db| movements::update(db, &toggled, patch));
+                        let paid_a_debt = e.checked() && app.peek(|db| receivables::is_payment(db, &toggled)) == Some(true);
+                        if app.write(|db| movements::update(db, &toggled, patch)).is_some() && paid_a_debt {
+                            app.notify("Ya no cuenta como cobro: lo que cubría vuelve a Por cobrar");
+                        }
                     },
                 }
                 span {

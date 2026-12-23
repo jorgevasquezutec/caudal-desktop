@@ -23,8 +23,8 @@ use std::sync::LazyLock;
 /// clientes suelen pagar tarde, casi nunca antes.
 const PAID_DAYS_BEFORE: i64 = 7;
 const PAID_DAYS_AFTER: i64 = 45;
-/// Un recibo más nuevo que esto y sin ingreso todavía no se ha cobrado; uno más
-/// viejo seguramente sí, aunque Caudal no lo haya visto.
+/// Un recibo más nuevo que esto y sin ingreso todavía no se ha cobrado. De uno más
+/// viejo no se sabe: seguramente sí, pero eso lo dice la persona.
 const RECENT_DAYS: i64 = 45;
 /// Distancia máxima entre dejar un recibo en cola y su fecha de emisión.
 const DRAFT_MATCH_DAYS: i64 = 45;
@@ -109,6 +109,8 @@ pub struct Imported {
     pub updated: usize,
     #[serde(flatten)]
     pub reconciled: Reconciled,
+    /// Recibos antiguos sin ingreso: la persona dirá si ya se los pagaron.
+    pub unsettled: usize,
     /// Filas que parecían recibos y no se guardaron, con el motivo.
     pub warnings: Vec<String>,
 }
@@ -132,6 +134,7 @@ pub fn import(db: &Db, content: &str) -> Result<Imported> {
             }
         }
         out.reconciled = reconcile(db)?;
+        out.unsettled = unsettled(db)?.len();
         Ok(out)
     })
 }
@@ -181,8 +184,6 @@ fn upsert(db: &Db, r: &SunatReceipt) -> Result<bool> {
 pub struct Reconciled {
     /// Recibos unidos a un ingreso que ya existía.
     pub linked: usize,
-    /// Ingresos creados para recibos antiguos que no tenían uno.
-    pub movements_created: usize,
     /// Ingresos creados por Caudal que dejaron de contar porque el recibo se anuló.
     pub movements_excluded: usize,
     /// Recibos que quedaron como "por cobrar" en vez de como ingreso.
@@ -191,7 +192,8 @@ pub struct Reconciled {
 
 /// Une cada recibo vigente con su ingreso. En orden: el que se registró al dejarlo
 /// en cola, uno del mismo neto exacto en fechas cercanas, un "por cobrar" abierto
-/// o uno nuevo si es reciente, y si no, crea el ingreso. Repetirlo no cambia nada.
+/// o uno nuevo si es reciente. De los antiguos no supone nada (ver `unsettled`).
+/// Repetirlo no cambia nada.
 pub fn reconcile(db: &Db) -> Result<Reconciled> {
     db.tx(|| {
         let mut out = Reconciled { movements_excluded: release_cancelled(db)?, ..Default::default() };
@@ -212,24 +214,87 @@ pub fn reconcile(db: &Db) -> Result<Reconciled> {
                 out.linked += 1;
             } else if attach_to_open_receivable(db, &r)? {
                 out.receivables += 1;
-            } else if (db.today() - r.issued_on).num_days() <= RECENT_DAYS {
-                let client = clean(r.client_name.as_deref()).unwrap_or_else(|| "Cliente".into());
-                let owed = receivables::Input {
-                    description: Some(format!("Recibo por honorarios {}", r.serie_numero)),
-                    currency: r.currency,
-                    category_id: category_for_client(db, r.client_name.as_deref())?,
-                    ..receivables::Input::new(client, vec![(r.issued_on, r.net_amount)])
-                };
-                receivables::insert(db, &owed, None, Some(&r.id))?;
+            } else if is_recent(db, &r) {
+                owe(db, &r)?;
                 out.receivables += 1;
-            } else {
-                let id = create_income(db, &r)?;
-                link(db, &r, &id, true)?;
-                out.movements_created += 1;
             }
         }
         Ok(out)
     })
+}
+
+fn is_recent(db: &Db, r: &Receipt) -> bool {
+    (db.today() - r.issued_on).num_days() <= RECENT_DAYS
+}
+
+fn owe(db: &Db, r: &Receipt) -> Result<()> {
+    let client = clean(r.client_name.as_deref()).unwrap_or_else(|| "Cliente".into());
+    let owed = receivables::Input {
+        description: Some(format!("Recibo por honorarios {}", r.serie_numero)),
+        currency: r.currency,
+        category_id: category_for_client(db, r.client_name.as_deref())?,
+        ..receivables::Input::new(client, vec![(r.issued_on, r.net_amount)])
+    };
+    receivables::insert(db, &owed, None, Some(&r.id)).map(drop)
+}
+
+/// Recibos de hace tiempo de los que Caudal no vio ningún pago. Darlos por cobrados
+/// inventaría ingresos, y ponerlos por cobrar inventaría deudas.
+pub fn unsettled(db: &Db) -> Result<Vec<Receipt>> {
+    Ok(unmatched(db)?.into_iter().filter(|r| !is_recent(db, r)).collect())
+}
+
+/// Qué pasó con un recibo antiguo, según la persona.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settle {
+    /// Se lo pagaron: registra su ingreso con la fecha del recibo.
+    Paid,
+    /// Todavía se lo deben: pasa a "Por cobrar".
+    Owed,
+    /// No quiere registrarlo: no se vuelve a preguntar.
+    LeaveOut,
+}
+
+/// Devuelve cuántos resolvió; los que ya no esperan respuesta se saltan.
+pub fn settle_old(db: &Db, ids: &[String], how: Settle) -> Result<usize> {
+    db.tx(|| {
+        let waiting: Vec<_> = unsettled(db)?.into_iter().filter(|r| ids.contains(&r.id)).collect();
+        for r in &waiting {
+            match how {
+                Settle::Paid => {
+                    let id = create_income(db, r)?;
+                    link(db, r, &id, true)?;
+                }
+                Settle::Owed => owe(db, r)?,
+                Settle::LeaveOut => {
+                    db.conn.execute(
+                        "update rhe_receipts set movement_created = 1, updated_at = ?1 where id = ?2",
+                        [&db.now_iso(), &r.id],
+                    )?;
+                }
+            }
+        }
+        Ok(waiting.len())
+    })
+}
+
+/// Cuándo se cobró cada recibo del que se sabe: es el mes en que SUNAT cuenta el
+/// ingreso. Con varios pagos, el último que lo completó.
+pub fn collected_on(db: &Db) -> Result<std::collections::HashMap<String, NaiveDate>> {
+    let mut st = db.conn.prepare_cached(
+        "select id, date(at, '-5 hours') as day from (
+           select r.id, coalesce(
+             (select occurred_at from movements where id = r.movement_id),
+             (select max(m.occurred_at) from receivables v
+                join receivable_payments p on p.receivable_id = v.id join movements m on m.id = p.movement_id
+               where v.rhe_receipt_id = r.id
+                 and (select sum(amount) from receivable_payments where receivable_id = v.id)
+                     >= (select sum(amount) from receivable_installments where receivable_id = v.id))) as at
+             from rhe_receipts r where not r.cancelled)
+          where at is not null",
+    )?;
+    let rows = st.query_map([], |r| Ok((r.get(0)?, date_column(r, "day")?)))?.collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
 }
 
 /// Suelta lo que dependía de un recibo anulado. Devuelve cuántos ingresos excluyó.
@@ -343,8 +408,6 @@ fn create_income(db: &Db, r: &Receipt) -> Result<String> {
         occurred_at: Some(lima_noon(r.issued_on)),
         ..NewMovement::income(r.net_amount)
     })?;
-    // Lo dedujo Caudal, no lo escribió el usuario: tiene que pasar por "Por revisar".
-    movements::set_reviewed(db, std::slice::from_ref(&m.id), false)?;
     Ok(m.id)
 }
 
@@ -661,7 +724,7 @@ mod tests {
     fn db(now: &'static str) -> Db {
         Db::in_memory().unwrap().with_clock(move || from_iso(now).unwrap())
     }
-    /// Cuando esos recibos ya no son recientes: sin ingreso, se crea uno.
+    /// Cuando esos recibos ya no son recientes: sin ingreso, se pregunta.
     fn later() -> Db {
         db("2027-02-15T17:00:00Z")
     }
@@ -670,6 +733,15 @@ mod tests {
     }
     fn bring(db: &Db, rows: &[Vec<String>]) -> Imported {
         import(db, &pasted(rows)).unwrap()
+    }
+    /// Trae recibos antiguos y dice que ya se los pagaron.
+    fn bring_paid(db: &Db, rows: &[Vec<String>]) {
+        bring(db, rows);
+        confirm_old(db);
+    }
+    fn confirm_old(db: &Db) -> usize {
+        let ids: Vec<_> = unsettled(db).unwrap().into_iter().map(|r| r.id).collect();
+        settle_old(db, &ids, Settle::Paid).unwrap()
     }
     fn noon(date: &str) -> Option<DateTime<Utc>> {
         Some(lima_noon(parse_date(date).unwrap()))
@@ -713,7 +785,10 @@ mod tests {
         let second = row(&[(0, "05/11/2026"), (2, "E001-20"), (4, "SIN DOCUMENTO"), (5, "-"), (6, "CLIENTE EXTERIOR"), (11, "0.00"), (16, "2,801.50")]);
         let first = bring(&db, &[row(&[]), second.clone()]);
         assert_eq!((first.created, first.updated, first.warnings.len()), (2, 0, 0));
-        assert_eq!(first.reconciled, Reconciled { movements_created: 2, ..Default::default() });
+        // No se inventa ni un ingreso ni una deuda.
+        assert_eq!((first.unsettled, first.reconciled), (2, Reconciled::default()));
+        assert!(all(&db).is_empty() && receivables::list(&db).unwrap().is_empty());
+        assert_eq!(confirm_old(&db), 2);
         assert_eq!(bring(&db, &[row(&[]), second.clone()]), Imported { updated: 2, ..Default::default() });
 
         let again = bring(&db, &[row(&[(3, "REVERTIDO")]), second]);
@@ -726,13 +801,30 @@ mod tests {
         assert_eq!((m[0].amount, m[0].excluded, m[0].note.as_deref()), (Cents(280_150), false, Some("Recibo por honorarios E001-20")));
         assert_eq!((m[1].amount, m[1].excluded, m[1].provider.as_deref()), (Cents(257_738), true, Some("SUNAT")));
         assert_eq!(m[1].note.as_deref(), Some("Recibo por honorarios E001-19 · bruto 2801.50, retención 224.12"));
-        assert!(!m[0].reviewed, "lo dedujo Caudal: pasa por Por revisar");
+        assert!(m[0].reviewed, "lo confirmó la persona");
+    }
+
+    #[test]
+    fn de_un_recibo_antiguo_decide_la_persona() {
+        let db = later();
+        let other = |n: &str| row(&[(2, n)]);
+        bring(&db, &[row(&[]), other("E001-20"), other("E001-21")]);
+        let ids: Vec<_> = unsettled(&db).unwrap().into_iter().map(|r| r.id).collect();
+        for (id, how) in ids.iter().zip([Settle::Paid, Settle::Owed, Settle::LeaveOut]) {
+            assert_eq!(settle_old(&db, std::slice::from_ref(id), how).unwrap(), 1);
+        }
+        assert_eq!((all(&db).len(), receivables::list(&db).unwrap().len()), (1, 1));
+        assert!(unsettled(&db).unwrap().is_empty());
+        assert_eq!(settle_old(&db, &ids, Settle::Paid).unwrap(), 0, "ya estaban resueltos");
+        assert_eq!(reconcile(&db).unwrap(), Reconciled::default());
+        assert_eq!(collected_on(&db).unwrap().get(&ids[0]), Some(&parse_date("2026-11-01").unwrap()));
+        assert_eq!(collected_on(&db).unwrap().len(), 1);
     }
 
     #[test]
     fn si_el_usuario_vuelve_a_contar_un_ingreso_excluido_se_respeta() {
         let db = later();
-        bring(&db, &[row(&[])]);
+        bring_paid(&db, &[row(&[])]);
         bring(&db, &[row(&[(3, "REVERTIDO")])]);
         let id = all(&db)[0].id.clone();
         movements::update(&db, &id, Patch { excluded: Some(false), ..Default::default() }).unwrap();
@@ -776,7 +868,7 @@ mod tests {
     #[test]
     fn no_recrea_un_ingreso_que_el_usuario_borro() {
         let db = later();
-        bring(&db, &[row(&[])]);
+        bring_paid(&db, &[row(&[])]);
         movements::delete(&db, &all(&db)[0].id).unwrap();
         assert_eq!(reconcile(&db).unwrap(), Reconciled::default());
         assert!(all(&db).is_empty());
@@ -787,7 +879,7 @@ mod tests {
         let db = later();
         let free = row(&[(2, "E001-18"), (8, "SI"), (10, "0.00"), (11, "0.00"), (16, "0.00")]);
         let r = bring(&db, &[free, row(&[])]);
-        assert_eq!((r.created, r.reconciled.movements_created), (2, 1));
+        assert_eq!((r.created, r.unsettled), (2, 1));
     }
 
     #[test]
@@ -812,7 +904,7 @@ mod tests {
     fn un_recibo_en_dolares_guarda_la_tasa_de_su_fecha() {
         let db = later();
         fx::save(&db, parse_date("2026-10-30").unwrap(), FxRate(33_000), FxRate(33_500)).unwrap();
-        bring(&db, &[row(&[(9, "DOLARES")])]);
+        bring_paid(&db, &[row(&[(9, "DOLARES")])]);
         let m = &all(&db)[0];
         assert_eq!((m.currency, m.fx_rate), (Currency::Usd, Some(FxRate(33_500))));
     }
@@ -824,7 +916,7 @@ mod tests {
         let paid = income(&db, 257_738, "2026-11-02");
         movements::update(&db, &paid, Patch { category_id: Some(Some(fees.clone())), ..Default::default() }).unwrap();
         bring(&db, &[row(&[])]);
-        bring(&db, &[row(&[(0, "10/11/2026"), (2, "E001-20")])]);
+        bring_paid(&db, &[row(&[(0, "10/11/2026"), (2, "E001-20")])]);
         assert_eq!(all(&db)[0].category_id, Some(fees));
     }
 
@@ -855,7 +947,7 @@ mod tests {
     #[test]
     fn pasar_el_ingreso_a_por_cobrar_no_lo_recrea() {
         let db = later();
-        bring(&db, &[row(&[])]);
+        bring_paid(&db, &[row(&[])]);
         let v = receivables::from_movement(&db, &all(&db)[0].id, parse_date("2027-03-01").unwrap()).unwrap();
         assert!(v.rhe_receipt_id.is_some());
         assert_eq!(reconcile(&db).unwrap(), Reconciled::default());
@@ -986,7 +1078,7 @@ mod tests {
     #[test]
     fn un_cobro_de_un_ingreso_pasado_a_por_cobrar_no_se_excluye_al_anular() {
         let db = later();
-        bring(&db, &[row(&[])]);
+        bring_paid(&db, &[row(&[])]);
         let v = receivables::from_movement(&db, &all(&db)[0].id, parse_date("2027-03-01").unwrap()).unwrap();
         let paid = income(&db, 257_738, "2027-02-10");
         receivables::link_payment(&db, &v.id, &paid, None).unwrap();

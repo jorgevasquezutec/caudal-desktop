@@ -103,6 +103,15 @@ pub fn synced(db: &Db, id: &str, through: DateTime<Utc>, senders: &[String]) -> 
     Ok(())
 }
 
+/// Se buscó, pero quedó correo sin mirar: no avanza hasta dónde se leyó.
+pub fn looked(db: &Db, id: &str) -> Result<()> {
+    db.conn.execute(
+        "update mailboxes set last_sync_at = ?1, last_sync_error = null, needs_reauth_at = null where id = ?2",
+        [&db.now_iso(), id],
+    )?;
+    Ok(())
+}
+
 pub fn failed(db: &Db, id: &str, error: &str, needs_reconnect: bool) -> Result<()> {
     db.conn.execute(
         "update mailboxes set last_sync_error = ?1, needs_reauth_at = case when ?2 then ?3 end where id = ?4",
@@ -126,9 +135,12 @@ mod tests {
         failed(&db, &m.id, "permiso vencido", true).unwrap();
         assert!(get(&db, &m.id).unwrap().needs_reconnect);
         let again = connect(&db, "gmail", "ana@correo.example").unwrap();
-        assert_eq!((again.id.clone(), again.synced_through, again.needs_reconnect), (m.id, Some(through), false));
+        assert_eq!((again.id.clone(), again.synced_through, again.needs_reconnect), (m.id.clone(), Some(through), false));
         assert_eq!(again.external_id("7"), "gmail:ana@correo.example:7");
         assert!(!again.needs_history("banco.example") && again.needs_history("nuevo.example"));
+        // Una búsqueda incompleta no mueve hasta dónde se leyó.
+        looked(&db, &m.id).unwrap();
+        assert_eq!(get(&db, &m.id).unwrap().synced_through, Some(through));
         disconnect(&db, &again.id).unwrap();
         assert!(list(&db).unwrap().is_empty() && get(&db, &again.id).is_err());
     }

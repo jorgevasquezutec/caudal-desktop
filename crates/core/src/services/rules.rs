@@ -12,6 +12,7 @@ use crate::Db;
 use regex::Regex;
 use rusqlite::{params, OptionalExtension, Row};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 const MIN_KEYWORD: usize = 3;
@@ -54,9 +55,19 @@ pub fn searchable(m: &Movement) -> Option<String> {
     join_present(&[m.counterparty.as_deref(), m.note.as_deref()])
 }
 
-pub fn match_category(rules: &[Rule], text: Option<&str>) -> Option<String> {
+/// De qué tipo es cada categoría.
+type Kinds = HashMap<String, MovementKind>;
+
+fn kinds(db: &Db) -> Result<Kinds> {
+    Ok(categories::list(db)?.into_iter().map(|c| (c.id, c.kind)).collect())
+}
+
+/// La regla de gastos «Yape» no puede categorizar un ingreso, ni taparle el paso a
+/// la regla de ingresos que dice lo mismo.
+fn match_category(rules: &[Rule], kinds: &Kinds, kind: MovementKind, text: Option<&str>) -> Option<String> {
     let text = fold(text?);
-    rules.iter().filter(|r| r.category_id.is_some()).find(|r| text.contains(&fold(&r.keyword)))?.category_id.clone()
+    let fits = |r: &&Rule| r.category_id.as_ref().is_some_and(|id| kinds.get(id) == Some(&kind));
+    rules.iter().filter(fits).find(|r| text.contains(&fold(&r.keyword)))?.category_id.clone()
 }
 
 pub fn match_tags(rules: &[Rule], text: Option<&str>) -> Vec<String> {
@@ -78,9 +89,8 @@ static SUNAT_PAYMENT: LazyLock<Regex> =
 /// Categoría que le toca a un texto según las reglas. Un pago a SUNAT cae en la
 /// categoría "Impuestos" del usuario si la tiene (nunca se crea sola).
 pub fn categorize(db: &Db, kind: MovementKind, text: Option<&str>) -> Result<Option<String>> {
-    if let Some(id) = match_category(&list(db)?, text) {
-        // Una regla de gastos no puede categorizar un ingreso que dice lo mismo.
-        return Ok((categories::get(db, &id)?.kind == kind).then_some(id));
+    if let Some(id) = match_category(&list(db)?, &kinds(db)?, kind, text) {
+        return Ok(Some(id));
     }
     if kind != MovementKind::Expense || !text.is_some_and(|t| SUNAT_PAYMENT.is_match(t)) {
         return Ok(None);
@@ -159,17 +169,12 @@ pub fn preview(db: &Db, keyword: &str) -> Result<Preview> {
     if keyword.chars().count() < MIN_KEYWORD {
         return Ok(out);
     }
-    let keyword = fold(keyword);
-    for m in movements::list(db, &movements::Filter::default())? {
-        if !searchable(&m).is_some_and(|t| fold(&t).contains(&keyword)) {
-            continue;
-        }
-        out.total += 1;
-        out.uncategorized += usize::from(m.category_id.is_none());
-        if out.examples.len() < 3 {
-            let parts = [m.counterparty, m.note];
-            out.examples.push(parts.into_iter().flatten().collect::<Vec<_>>().join(" · "));
-        }
+    // Busca la base: corre con cada letra y puede haber decenas de miles.
+    let found = movements::Filter { query: Some(keyword.to_owned()), ..Default::default() };
+    out.total = movements::count(db, &found)?;
+    out.uncategorized = movements::count(db, &movements::Filter { category: Some(movements::Pick::None), ..found.clone() })?;
+    for m in movements::list(db, &movements::Filter { limit: Some(3), ..found })? {
+        out.examples.push([m.counterparty, m.note].into_iter().flatten().collect::<Vec<_>>().join(" · "));
     }
     Ok(out)
 }
@@ -187,18 +192,15 @@ pub fn apply(db: &Db, only: Option<&str>) -> Result<Applied> {
         Some(id) => vec![get(db, id)?],
         None => list(db)?,
     };
-    let kinds: std::collections::HashMap<_, _> =
-        categories::list(db)?.into_iter().map(|c| (c.id, c.kind)).collect();
+    let kinds = kinds(db)?;
     db.tx(|| {
         let mut applied = Applied::default();
         for m in movements::list(db, &movements::Filter::default())? {
             let text = searchable(&m);
             if m.category_id.is_none() {
-                if let Some(id) = match_category(&rules, text.as_deref()) {
-                    if kinds.get(&id) == Some(&m.kind) {
-                        db.conn.execute("update movements set category_id = ?1 where id = ?2", [&id, &m.id])?;
-                        applied.categorized += 1;
-                    }
+                if let Some(id) = match_category(&rules, &kinds, m.kind, text.as_deref()) {
+                    db.conn.execute("update movements set category_id = ?1 where id = ?2", [&id, &m.id])?;
+                    applied.categorized += 1;
                 }
             }
             applied.tagged += tags::attach(db, &m.id, &match_tags(&rules, text.as_deref()))?;
@@ -242,8 +244,8 @@ pub struct Suggestion {
 pub fn suggest(db: &Db, movement_id: &str, category_id: &str) -> Result<Option<Suggestion>> {
     let m = movements::get(db, movement_id)?;
     categories::require_kind(db, category_id, m.kind)?;
-    let rules = list(db)?;
-    if match_category(&rules, searchable(&m).as_deref()).is_some() {
+    let (rules, kinds) = (list(db)?, kinds(db)?);
+    if match_category(&rules, &kinds, m.kind, searchable(&m).as_deref()).is_some() {
         return Ok(None);
     }
     let Some(keyword) = keyword_from_counterparty(m.counterparty.as_deref()) else { return Ok(None) };
@@ -259,7 +261,7 @@ pub fn suggest(db: &Db, movement_id: &str, category_id: &str) -> Result<Option<S
         .filter(|o| {
             let text = searchable(o);
             text.as_deref().is_some_and(|t| fold(t).contains(&needle))
-                && match_category(&rules, text.as_deref()).is_none()
+                && match_category(&rules, &kinds, o.kind, text.as_deref()).is_none()
         })
         .map(|o| o.id)
         .collect();
@@ -336,6 +338,20 @@ mod tests {
         let m = add(&db, NewMovement { counterparty: Some("ACME".into()), ..NewMovement::income(Cents(100)) }).unwrap();
         assert_eq!(m.category_id, None);
         assert_eq!(apply(&db, None).unwrap().categorized, 0);
+    }
+
+    #[test]
+    fn una_regla_de_gastos_no_tapa_a_la_de_ingresos_con_la_misma_palabra() {
+        let db = Db::in_memory().unwrap();
+        let (food, fees) = (category(&db, "Comida"), categories::create(&db, "Clases", MovementKind::Income).unwrap().id);
+        create(&db, "norte", Some(&food), &[]).unwrap();
+        create(&db, "norte", Some(&fees), &[]).unwrap();
+        let earned = NewMovement { counterparty: Some("Taller Norte".into()), ..NewMovement::income(Cents(1_000)) };
+        let earned = add(&db, earned).unwrap();
+        assert_eq!((expense(&db, "Taller Norte").category_id, earned.category_id), (Some(food), Some(fees.clone())));
+        db.conn.execute("update movements set category_id = null", []).unwrap();
+        assert_eq!(apply(&db, None).unwrap().categorized, 2);
+        assert_eq!(movements::get(&db, &earned.id).unwrap().category_id, Some(fees));
     }
 
     #[test]

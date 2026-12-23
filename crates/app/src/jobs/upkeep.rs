@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 const COPIES: usize = 7;
 /// Un servicio gratuito de terceros: pocas consultas por vez.
 const RATES_PER_ROUND: usize = 30;
+const BETWEEN_RATES: std::time::Duration = std::time::Duration::from_millis(400);
 
 pub fn backups_dir(data_dir: &Path) -> PathBuf {
     data_dir.join(caudal_core::db::BACKUPS)
@@ -50,7 +51,10 @@ async fn exchange_rates(db: &Db) -> caudal_core::Result<()> {
         return Ok(());
     }
     let sunat = Sunat::default();
-    for date in fx::missing_dates(db)?.into_iter().take(RATES_PER_ROUND) {
+    for (i, date) in fx::missing_dates(db)?.into_iter().take(RATES_PER_ROUND).enumerate() {
+        if i > 0 {
+            tokio::time::sleep(BETWEEN_RATES).await;
+        }
         match sunat.rate(date).await {
             // Bajo la fecha pedida: en feriados responde con la última publicada.
             Ok(Some(rate)) => fx::save(db, date, rate.buy, rate.sell)?,

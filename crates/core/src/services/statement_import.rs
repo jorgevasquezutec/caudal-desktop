@@ -1,7 +1,8 @@
 //! Cruza un estado de cuenta de ahorros con lo que Caudal ya tiene y agrega
 //! solo lo que falta. Pasadas, de la evidencia más fuerte a la más débil:
 //!
-//! 1. Mismo monto en fechas cercanas.
+//! 1. Mismo monto en fechas cercanas, primero los del mismo comercio. Si los dos
+//!    tienen nombre y no se parecen, se muestra y la persona decide.
 //! 2. Pagos partidos: varios abonos del mismo día que suman un ingreso ya registrado.
 //! 3. La llegada de una transferencia propia, o la devolución de un pago de tarjeta.
 //! 4. Dinero que solo pasó por la cuenta: entra y sale lo mismo el mismo día.
@@ -14,13 +15,14 @@ use crate::money::{Cents, Currency};
 use crate::parsers::{AccountBank, AccountStatement, StatementLine};
 use crate::services::exclusion::{self, Destinations};
 use crate::services::movements::{self, NewMovement};
+use crate::services::repeated;
 use crate::text::fold;
 use crate::Db;
 use chrono::{Duration, NaiveDate};
 use regex::Regex;
 use rusqlite::params;
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
 
 /// Un movimiento de otro de estos bancos no puede ser una línea de esta cuenta.
@@ -57,6 +59,8 @@ re!(REFUND, r"(?i)^DEVOLUCION");
 pub enum LineOutcome {
     Fee,
     Existing(String),
+    /// Coincide en monto y fecha con este, pero dicen otro nombre.
+    Alike(String),
     New { excluded: Option<ExclusionReason>, transfer_of: Option<String> },
 }
 
@@ -85,6 +89,20 @@ pub struct NewLine {
     pub excluded_reason: Option<ExclusionReason>,
 }
 
+/// Una línea que se dio por ya anotada solo por su monto y su fecha.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Alike {
+    pub row: usize,
+    pub date: NaiveDate,
+    pub description: String,
+    pub amount: Cents,
+    /// Con qué movimiento de Caudal coincide.
+    pub movement_id: String,
+    pub noted_on: NaiveDate,
+    pub noted_as: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
@@ -101,7 +119,12 @@ pub struct Summary {
     pub new_expenses: Cents,
     pub new_incomes: Cents,
     pub new_lines: Vec<NewLine>,
+    /// Entre las que ya están, o que la persona separó: conviene mirarlas.
+    pub alike: Vec<Alike>,
 }
+
+/// Filas que, según la persona, no son el movimiento que se les parece.
+pub type Separate = BTreeSet<usize>;
 
 fn reference(s: &AccountStatement) -> String {
     format!("{}:{}:{}", s.bank.name().to_lowercase(), s.account, s.period_end)
@@ -147,6 +170,30 @@ fn closest<'a>(
         .map(|(_, c)| c)
 }
 
+/// Lo que no dice con quién fue.
+const GENERIC: [&str; 24] = [
+    "pago", "pagos", "yape", "plin", "abon", "abono", "cargo", "transf", "transferencia", "transfer", "compra", "consumo",
+    "tarjeta", "debito", "credito", "visa", "mastercard", "retiro", "cajero", "deposito", "banco", "peru", "lima", "sac",
+];
+
+fn names(text: &str) -> Vec<String> {
+    fold(text)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 3 && !w.chars().all(|c| c.is_ascii_digit()) && !GENERIC.contains(w))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `None` = alguno de los dos no dice con quién fue, y no hay cómo comparar.
+fn same_name(line: &StatementLine, c: &Candidate) -> Option<bool> {
+    if ANONYMOUS.is_match(&line.description) {
+        return None;
+    }
+    let (a, b) = (names(&line.description), names(c.counterparty.as_deref().unwrap_or_default()));
+    let close = |x: &String, y: &String| x.starts_with(y.as_str()) || y.starts_with(x.as_str());
+    (!a.is_empty() && !b.is_empty()).then(|| a.iter().any(|x| b.iter().any(|y| close(x, y))))
+}
+
 /// "PLIN-ANA T": quien envía empieza con el primer nombre de alguno de tus nombres.
 fn sent_by_own_first_name(description: &str, own_names: &[String]) -> bool {
     let sender = fold(&WALLET_SENDER.replace(description, ""));
@@ -171,6 +218,7 @@ fn classify(
     candidates: Vec<Candidate>,
     own_names: &[String],
     destinations: &Destinations,
+    separate: &Separate,
 ) -> Vec<LineOutcome> {
     let bank = s.bank.name().to_lowercase();
     let this_ref = reference(s);
@@ -203,15 +251,26 @@ fn classify(
         Some(p) => p == bank || !BANKS.contains(&p),
     };
 
-    // 1. Monto exacto.
-    for (l, o) in s.lines.iter().zip(&mut out).filter(|(_, o)| **o == FRESH) {
-        let kind = kind_of(l);
-        let pool = candidates
-            .iter()
-            .filter(|c| c.kind == kind && c.amount == l.amount.abs() && !claimed.contains(&c.id) && this_account(c));
-        if let Some(c) = closest(l, pool, window(kind, s.bank)) {
-            claimed.insert(c.id.clone());
-            *o = LineOutcome::Existing(c.id.clone());
+    // 1. Monto exacto: primero los que dicen el mismo nombre, para que una compra de
+    // otro comercio por el mismo monto no se lleve el movimiento que no es suyo.
+    for likeness in [Some(true), None, Some(false)] {
+        for (row, (l, o)) in s.lines.iter().zip(&mut out).enumerate().filter(|(_, (_, o))| **o == FRESH) {
+            if likeness == Some(false) && separate.contains(&row) {
+                continue;
+            }
+            let kind = kind_of(l);
+            let pool = candidates.iter().filter(|c| {
+                c.kind == kind
+                    && c.amount == l.amount.abs()
+                    && !claimed.contains(&c.id)
+                    && this_account(c)
+                    && same_name(l, c) == likeness
+            });
+            if let Some(c) = closest(l, pool, window(kind, s.bank)) {
+                claimed.insert(c.id.clone());
+                let id = c.id.clone();
+                *o = if likeness == Some(false) { LineOutcome::Alike(id) } else { LineOutcome::Existing(id) };
+            }
         }
     }
 
@@ -320,7 +379,7 @@ fn classify(
     out
 }
 
-fn summarize(s: &AccountStatement, outcomes: &[LineOutcome]) -> Summary {
+fn summarize(s: &AccountStatement, outcomes: &[LineOutcome], alike: Vec<Alike>) -> Summary {
     let new_lines: Vec<NewLine> = s
         .lines
         .iter()
@@ -343,28 +402,49 @@ fn summarize(s: &AccountStatement, outcomes: &[LineOutcome]) -> Summary {
         period_end: s.period_end,
         lines: s.lines.len(),
         fees: outcomes.iter().filter(|o| **o == LineOutcome::Fee).count(),
-        existing: outcomes.iter().filter(|o| matches!(o, LineOutcome::Existing(_))).count(),
+        existing: outcomes.iter().filter(|o| matches!(o, LineOutcome::Existing(_) | LineOutcome::Alike(_))).count(),
         created: counted().count(),
         created_excluded: new_lines.len() - counted().count(),
         new_expenses: -counted().map(|l| l.amount).filter(|a| a.0 < 0).sum::<Cents>(),
         new_incomes: counted().map(|l| l.amount).filter(|a| a.is_positive()).sum(),
         new_lines,
+        alike,
     }
 }
 
-fn plan(db: &Db, s: &AccountStatement) -> Result<Vec<LineOutcome>> {
-    Ok(classify(s, load_candidates(db, s)?, &exclusion::own_names(db)?, &exclusion::destinations(db)?))
+/// Qué pasa con cada línea, y las que se parecen a algo anotado con otro nombre.
+fn plan(db: &Db, s: &AccountStatement, separate: &Separate) -> Result<(Vec<LineOutcome>, Vec<Alike>)> {
+    let candidates = load_candidates(db, s)?;
+    let (own_names, destinations) = (exclusion::own_names(db)?, exclusion::destinations(db)?);
+    let decide = |separate: &Separate| classify(s, candidates.clone(), &own_names, &destinations, separate);
+    let outcomes = decide(&Separate::new());
+    let doubt = |(row, o): (usize, &LineOutcome)| {
+        let LineOutcome::Alike(id) = o else { return None };
+        let (l, c) = (&s.lines[row], candidates.iter().find(|c| c.id == *id)?);
+        Some(Alike {
+            row,
+            date: l.date,
+            description: l.description.clone(),
+            amount: l.amount.abs(),
+            movement_id: id.clone(),
+            noted_on: c.date,
+            noted_as: c.counterparty.clone().unwrap_or_default(),
+        })
+    };
+    let alike = outcomes.iter().enumerate().filter_map(doubt).collect();
+    Ok((if separate.is_empty() { outcomes } else { decide(separate) }, alike))
 }
 
 /// Lo que haría importar este estado, sin escribir nada.
-pub fn preview(db: &Db, s: &AccountStatement) -> Result<Summary> {
-    Ok(summarize(s, &plan(db, s)?))
+pub fn preview(db: &Db, s: &AccountStatement, separate: &Separate) -> Result<Summary> {
+    let (outcomes, alike) = plan(db, s, separate)?;
+    Ok(summarize(s, &outcomes, alike))
 }
 
 /// Agrega lo que falta, todo o nada. Importar dos veces el mismo estado no duplica.
-pub fn import(db: &Db, s: &AccountStatement) -> Result<Summary> {
+pub fn import(db: &Db, s: &AccountStatement, separate: &Separate) -> Result<Summary> {
     db.tx(|| {
-        let outcomes = plan(db, s)?;
+        let (outcomes, alike) = plan(db, s, separate)?;
         let this_ref = reference(s);
         for (row, (l, o)) in s.lines.iter().zip(&outcomes).enumerate() {
             let LineOutcome::New { excluded, transfer_of } = o else { continue };
@@ -377,6 +457,10 @@ pub fn import(db: &Db, s: &AccountStatement) -> Result<Summary> {
                 ..NewMovement::new(kind_of(l), l.amount.abs())
             };
             let Some(id) = movements::insert(db, new)? else { continue };
+            // Ya dijo que son dos: "Por revisar" no se lo vuelve a preguntar.
+            if let Some(a) = alike.iter().find(|a| a.row == row) {
+                repeated::keep_both(db, &id, &a.movement_id)?;
+            }
             // El cruce sabe más que la detección por texto: su decisión manda.
             if excluded.is_some() {
                 db.conn.execute(
@@ -388,7 +472,7 @@ pub fn import(db: &Db, s: &AccountStatement) -> Result<Summary> {
                 )?;
             }
         }
-        Ok(summarize(s, &outcomes))
+        Ok(summarize(s, &outcomes, alike))
     })
 }
 
@@ -397,6 +481,13 @@ mod tests {
     use super::*;
     use crate::dates::parse_date;
     use crate::services::movements::{create, list, Filter};
+
+    fn preview(db: &Db, s: &AccountStatement) -> Result<Summary> {
+        super::preview(db, s, &Separate::new())
+    }
+    fn import(db: &Db, s: &AccountStatement) -> Result<Summary> {
+        super::import(db, s, &Separate::new())
+    }
 
     fn d(s: &str) -> NaiveDate {
         parse_date(s).unwrap()
@@ -444,6 +535,31 @@ mod tests {
         let again = import(&db, &s).unwrap();
         assert_eq!((again.existing, again.created), (2, 0));
         assert_eq!(list(&db, &Filter::default()).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn el_mismo_monto_con_otro_nombre_se_muestra_y_se_puede_separar() {
+        let db = Db::in_memory().unwrap();
+        let taxi = has(&db, "2026-01-10", -2_500, None, "Taxi al centro");
+        let store = has(&db, "2026-01-09", -2_500, None, "Bodega Rosita");
+        let s = statement(AccountBank::Bcp, &[
+            ("2026-01-10", "BODEGA ROSITA LIMA", -2_500),
+            ("2026-01-10", "FARMACIA NORTE", -2_500),
+            ("2026-01-10", "Pago YAPE a 1", -9_900),
+        ]);
+        let r = preview(&db, &s).unwrap();
+        // La bodega se queda con la suya aunque el taxi sea del mismo día.
+        assert_eq!((r.existing, r.created, r.alike.len()), (2, 1, 1));
+        let doubt = &r.alike[0];
+        assert_eq!((doubt.row, doubt.movement_id.as_str(), doubt.noted_as.as_str()), (1, taxi.as_str(), "Taxi al centro"));
+        assert_ne!(doubt.movement_id, store);
+
+        let apart = Separate::from([1]);
+        let r = super::preview(&db, &s, &apart).unwrap();
+        assert_eq!((r.existing, r.created, r.alike.len()), (1, 2, 1), "separada, sigue a la vista");
+        assert_eq!(super::import(&db, &s, &apart).unwrap().created, 2);
+        assert!(repeated::pairs(&db).unwrap().is_empty(), "no se lo vuelve a preguntar");
+        assert_eq!(import(&db, &s).unwrap().created, 0);
     }
 
     #[test]

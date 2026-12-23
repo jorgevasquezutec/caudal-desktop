@@ -20,7 +20,7 @@ use caudal_core::dates::Period;
 use caudal_core::models::{Movement, MovementKind};
 use caudal_core::money::{format_money, Cents, Currency};
 use caudal_core::services::movements::{self, Bulk, Filter};
-use caudal_core::services::{categories, exclusion, export, reports, statement_pdf, tags};
+use caudal_core::services::{categories, changes, exclusion, export, reports, statement_pdf, tags};
 use dioxus::prelude::*;
 use std::collections::HashSet;
 
@@ -44,15 +44,15 @@ pub fn filter_of(q: &MovementsQuery, current: Period) -> Filter {
 
 /// Aplica un cambio a varios y ofrece deshacerlo.
 pub fn apply_bulk(app: App, ids: &[String], change: &Bulk, done: impl Into<String>) -> bool {
-    let before: Vec<Movement> =
-        app.peek(|db| Ok(ids.iter().filter_map(|id| movements::get(db, id).ok()).collect())).unwrap_or_default();
-    let Some(skipped) = app.write(|db| movements::bulk(db, ids, change)) else { return false };
+    let Some((skipped, undo)) = app.write(|db| changes::undoable(db, || movements::bulk(db, ids, change))) else {
+        return false;
+    };
     let mut text = done.into();
     if !skipped.is_empty() {
         text += &format!(" ({} no cambiaron: la categoría es de otro tipo)", skipped.len());
     }
     app.notify_action(text, "Deshacer", move || {
-        app.write(|db| movements::restore(db, &before));
+        app.write(|db| undo.apply(db));
     });
     true
 }
@@ -175,6 +175,14 @@ pub fn Movements(query: MovementsQuery) -> Element {
             });
         }
     };
+    // El contador recibe el mes entero, sin los filtros de la lista.
+    let save_accountant = move |period: Period| {
+        spawn(async move {
+            if let Some(csv) = app.peek(|db| export::accountant_csv(db, period)) {
+                files::save(app, &format!("contador-{period}.csv"), csv.into_bytes()).await;
+            }
+        });
+    };
     let (menu_csv, menu_pdf) = (save_csv.clone(), save_pdf.clone());
     use_command(move |c| match c {
         Command::NewMovement => adding.set(Some(default_date)),
@@ -205,6 +213,9 @@ pub fn Movements(query: MovementsQuery) -> Element {
                             div { class: "menu__list", role: "menu",
                                 MenuRow { label: "Exportar CSV", onclick: move |()| { exporting.set(false); save_csv(); } }
                                 MenuRow { label: "Exportar PDF", onclick: move |()| { exporting.set(false); save_pdf(); } }
+                                if let Some(period) = month {
+                                    MenuRow { label: "CSV del mes para tu contador", onclick: move |()| { exporting.set(false); save_accountant(period); } }
+                                }
                             }
                         }
                     }
@@ -271,12 +282,16 @@ fn Totals(
     rsx! {
         footer { class: "screen__foot", aria_label: "Totales de la lista",
             span { if count == 1 { "1 movimiento" } else { "{count} movimientos" } }
+            if filter.excluded == Some(true) && count > 0 {
+                span { class: "movements__uncounted", if count == 1 { "No suma en tus totales" } else { "No suman en tus totales" } }
+            }
             for (currency, s) in summary.currencies {
                 {
                     let balance = s.net();
                     let good = balance.0 >= 0;
                     let sign = if good { "+" } else { "−" };
-                    let label = if good { "Te quedó" } else { "Gastaste de más" };
+                    // Con dos monedas, lo que falta en una puede salir de la otra.
+                    let label = if many { "Saldo" } else if good { "Te quedó" } else { "Gastaste de más" };
                     rsx! {
                         div { key: "{currency.code()}", class: "movements__totals",
                             if many {
@@ -313,6 +328,10 @@ fn Trend(query: MovementsQuery, active: Option<Period>, end: Period, onpick: Eve
     let app = use_app();
     let periods = end.shift(-11).through(end);
     let first = periods[0].range().0;
+    // Lo que no se contabiliza no tiene evolución que mostrar.
+    if query.excluded == Some(true) {
+        return rsx! {};
+    }
     let filter = Filter { from: Some(first), to: Some(end.range().1), ..filter_of(&query, end) }.counted();
     let items = app.read(|db| movements::list(db, &filter))?;
     // En soles si hay alguno; si no, en la moneda que haya.

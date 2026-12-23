@@ -344,13 +344,55 @@ pub struct Patch {
     pub category_id: Option<Option<String>>,
     pub tag_ids: Option<Vec<String>>,
     pub excluded: Option<bool>,
-    pub fx_rate: Option<FxRate>,
+    /// La que aplicó el banco; `Some(None)` = volver a la de SUNAT.
+    pub fx_rate: Option<Option<FxRate>>,
+    pub kind: Option<MovementKind>,
+    pub currency: Option<Currency>,
+}
+
+/// Lo que ata a un movimiento a otra cosa que dejaría de cuadrar si cambiara de
+/// tipo o de moneda.
+fn tied_to(db: &Db, id: &str) -> Result<Option<&'static str>> {
+    for (sql, what) in [
+        ("select 1 from receivable_payments where movement_id = ?1", "es el cobro de algo que te deben"),
+        ("select 1 from rhe_receipts where movement_id = ?1", "es el ingreso de un recibo por honorarios"),
+        ("select 1 from rhe_drafts where movement_id = ?1", "es el ingreso de un recibo por emitir"),
+        ("select 1 from donation_receipts where linked_movement_id = ?1", "tiene un recibo de donación"),
+        ("select 1 from movements where transfer_of = ?1 or (id = ?1 and transfer_of is not null)", "es un pase entre tus cuentas"),
+    ] {
+        if db.conn.prepare_cached(sql)?.exists([id])? {
+            return Ok(Some(what));
+        }
+    }
+    Ok(None)
+}
+
+/// Corrige el tipo y la moneda. La categoría es de un tipo, así que al pasar de
+/// gasto a ingreso se busca otra vez.
+fn retype(db: &Db, m: &Movement, kind: MovementKind, currency: Currency) -> Result<()> {
+    if let Some(what) = tied_to(db, &m.id)? {
+        return Err(Error::invalid(format!("No se puede cambiar el tipo ni la moneda: {what}")));
+    }
+    if kind != m.kind {
+        let category = rules::categorize(db, kind, rules::searchable(m).as_deref())?;
+        db.conn.execute("update movements set kind = ?1, category_id = ?2 where id = ?3", params![kind, category, m.id])?;
+    }
+    if currency != m.currency {
+        db.conn.execute("update movements set currency = ?1 where id = ?2", params![currency, m.id])?;
+    }
+    Ok(())
 }
 
 pub fn update(db: &Db, id: &str, patch: Patch) -> Result<Movement> {
     db.tx(|| {
-        let current = get(db, id)?;
+        let mut current = get(db, id)?;
         let c = &db.conn;
+        let (kind, currency) = (patch.kind.unwrap_or(current.kind), patch.currency.unwrap_or(current.currency));
+        let other_currency = currency != current.currency;
+        if kind != current.kind || other_currency {
+            retype(db, &current, kind, currency)?;
+            current = get(db, id)?;
+        }
         if let Some(amount) = patch.amount {
             if !amount.is_positive() {
                 return Err(Error::invalid("El monto debe ser mayor que cero"));
@@ -372,12 +414,17 @@ pub fn update(db: &Db, id: &str, patch: Patch) -> Result<Movement> {
         if patch.occurred_at.is_some() {
             c.execute("update movements set occurred_at = ?1 where id = ?2", [&to_iso(occurred_at), id])?;
         }
-        if patch.fx_rate.is_some() && current.currency != Currency::Usd {
+        if patch.fx_rate.flatten().is_some() && currency != Currency::Usd {
             return Err(Error::invalid("El tipo de cambio solo aplica a movimientos en dólares"));
         }
-        // Al cambiar la fecha, la tasa del día anterior ya no corresponde.
-        if current.currency == Currency::Usd && (patch.fx_rate.is_some() || patch.occurred_at.is_some()) {
-            fx::store_on(db, id, fx::resolve(db, current.currency, occurred_at, patch.fx_rate)?)?;
+        // Al cambiar la fecha, la tasa de SUNAT del otro día ya no corresponde; la que
+        // escribió la persona, sí.
+        if patch.fx_rate.is_some() || patch.occurred_at.is_some() || other_currency {
+            let written = match patch.fx_rate {
+                Some(rate) => rate,
+                None => fx::written(db, id)?,
+            };
+            fx::store_on(db, id, fx::resolve(db, currency, occurred_at, written)?)?;
         }
         if let Some(ids) = &patch.tag_ids {
             tags::require_all(db, ids)?;
@@ -419,6 +466,7 @@ fn set_excluded(db: &Db, m: &Movement, excluded: bool) -> Result<()> {
               where id = ?2",
             [&now, &m.id],
         )?;
+        receivables::movement_excluded(db, &m.id)?;
     } else {
         db.conn.execute(
             "update movements set excluded_at = null, excluded_reason = null, reincluded_at = ?1,
@@ -476,32 +524,6 @@ pub fn bulk(db: &Db, ids: &[String], change: &Bulk) -> Result<Vec<String>> {
             set_reviewed(db, ids, reviewed)?;
         }
         Ok(skipped)
-    })
-}
-
-/// Devuelve categoría, etiquetas, exclusión y revisión a como estaban en `before`
-/// (el "Deshacer"). Los que ya no existen se saltan.
-pub fn restore(db: &Db, before: &[Movement]) -> Result<()> {
-    db.tx(|| {
-        for m in before {
-            let patch = Patch {
-                category_id: Some(m.category_id.clone()),
-                tag_ids: Some(m.tags.iter().map(|t| t.id.clone()).collect()),
-                excluded: Some(m.excluded),
-                ..Default::default()
-            };
-            match update(db, &m.id, patch) {
-                Err(Error::NotFound(_)) => continue,
-                other => other?,
-            };
-            // La exclusión automática guarda su motivo; `update` lo borra.
-            db.conn.execute(
-                "update movements set excluded_reason = ?1 where id = ?2 and excluded_at is not null",
-                params![m.excluded_reason, m.id],
-            )?;
-            set_reviewed(db, std::slice::from_ref(&m.id), m.reviewed)?;
-        }
-        Ok(())
     })
 }
 
@@ -791,28 +813,32 @@ mod tests {
     }
 
     #[test]
-    fn deshacer_devuelve_todo_a_como_estaba() {
+    fn corrige_el_tipo_y_la_moneda() {
         let db = db();
+        fx::save(&db, db.today(), FxRate(37_000), FxRate(37_500)).unwrap();
         let food = cat(&db, "Comida", MovementKind::Expense);
-        let trip = tags::create(&db, "Viaje").unwrap();
-        let mut new = NewMovement::expense(Cents(1000));
-        new.source = MovementSource::Email;
-        new.counterparty = Some("TIENDA".into());
-        let before = create(&db, new).unwrap();
-        assert!(!before.reviewed);
+        let m = create(&db, NewMovement { category_id: Some(food), ..NewMovement::expense(Cents(1_000)) }).unwrap();
+        let patch = Patch { kind: Some(MovementKind::Income), currency: Some(Currency::Usd), ..Default::default() };
+        let fixed = update(&db, &m.id, patch).unwrap();
+        assert_eq!((fixed.kind, fixed.currency, fixed.category_id), (MovementKind::Income, Currency::Usd, None));
+        assert!(fixed.fx_rate.is_some(), "ahora necesita con qué convertirse");
+        let back = update(&db, &m.id, Patch { currency: Some(Currency::Pen), ..Default::default() }).unwrap();
+        assert_eq!((back.currency, back.fx_rate), (Currency::Pen, None));
+    }
 
-        let ids = [before.id.clone()];
-        let change = Bulk {
-            category_id: Some(Some(food)),
-            add_tag_ids: vec![trip.id],
-            excluded: Some(true),
-            reviewed: Some(true),
-            ..Default::default()
-        };
-        bulk(&db, &ids, &change).unwrap();
-        assert_ne!(get(&db, &before.id).unwrap(), before);
-
-        restore(&db, std::slice::from_ref(&before)).unwrap();
-        assert_eq!(get(&db, &before.id).unwrap(), before);
+    #[test]
+    fn la_tasa_escrita_a_mano_se_conserva_hasta_que_se_borra() {
+        let db = db();
+        fx::save(&db, parse_date("2026-07-10").unwrap(), FxRate(36_000), FxRate(36_500)).unwrap();
+        fx::save(&db, parse_date("2026-07-12").unwrap(), FxRate(37_000), FxRate(37_500)).unwrap();
+        let new = NewMovement { currency: Currency::Usd, occurred_at: on("2026-07-10"), ..NewMovement::expense(Cents(1_000)) };
+        let m = create(&db, new).unwrap();
+        assert_eq!(m.fx_rate, Some(FxRate(36_500)));
+        let rate = |r| Patch { fx_rate: Some(r), ..Default::default() };
+        let day = |s| Patch { occurred_at: on(s), ..Default::default() };
+        assert_eq!(update(&db, &m.id, day("2026-07-12")).unwrap().fx_rate, Some(FxRate(37_500)));
+        update(&db, &m.id, rate(Some(FxRate(40_000)))).unwrap();
+        assert_eq!(update(&db, &m.id, day("2026-07-10")).unwrap().fx_rate, Some(FxRate(40_000)));
+        assert_eq!(update(&db, &m.id, rate(None)).unwrap().fx_rate, Some(FxRate(36_500)), "vuelve a la de SUNAT");
     }
 }

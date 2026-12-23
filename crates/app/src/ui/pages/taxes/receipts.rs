@@ -1,7 +1,7 @@
 //! Recibos por honorarios: los emitidos y los que faltan emitir. Caudal no entra a
 //! SUNAT: deja los datos listos para copiarlos y el usuario emite en su sesión.
 
-use super::{capitalize, pen, visit, SOL};
+use super::{capitalize, day_month, pen, visit, SOL};
 use crate::ui::files::copy;
 use crate::ui::kit::{cx, parse_amount, Button, Checkbox, DateField, Drawer, Icon, Segmented, SelectField, TextField, Variant, EXTERNAL};
 use crate::ui::pickers::CategoryChips;
@@ -9,14 +9,77 @@ use crate::ui::state::{use_app, MovementsQuery, Range, Route};
 use caudal_core::dates::{lima_date, lima_noon};
 use caudal_core::models::MovementKind;
 use caudal_core::money::{format_money, Cents};
-use caudal_core::services::rhe::{self, Client, CreatedDraft, DocType, Draft, NewDraft, Receipt};
-use caudal_core::services::{allocations, receivables};
+use caudal_core::services::rhe::{self, Client, CreatedDraft, DocType, Draft, NewDraft, Receipt, Settle};
+use caudal_core::services::{allocations, changes, receivables};
 use chrono::NaiveDate;
 use dioxus::prelude::*;
 
 /// Como lo escribe SUNAT: "05/11/2026".
 fn sunat_date(d: NaiveDate) -> String {
     d.format("%d/%m/%Y").to_string()
+}
+
+// Antiguos sin ingreso ----------------------------------------------------------------------
+
+/// Recibos de hace tiempo sin un ingreso: solo la persona sabe si se los pagaron.
+#[component]
+pub fn Unsettled(receipts: Vec<Receipt>, today: NaiveDate) -> Element {
+    let app = use_app();
+    // Se guarda lo que se quitó: los que lleguen después entran marcados.
+    let mut left = use_signal(Vec::<String>::new);
+    let n = receipts.len();
+    let chosen: Vec<String> = receipts.iter().map(|r| r.id.clone()).filter(|id| !left.read().contains(id)).collect();
+    let none = chosen.is_empty();
+    let settle = use_callback(move |(how, ids): (Settle, Vec<String>)| {
+        let Some((done, undo)) = app.write(|db| changes::undoable(db, || rhe::settle_old(db, &ids, how))) else { return };
+        let text = match (how, done) {
+            (Settle::Paid, 1) => "1 ingreso registrado con la fecha de su recibo".to_owned(),
+            (Settle::Paid, n) => format!("{n} ingresos registrados con la fecha de sus recibos"),
+            (Settle::Owed, 1) => "1 recibo pasó a Por cobrar".to_owned(),
+            (Settle::Owed, n) => format!("{n} recibos pasaron a Por cobrar"),
+            (Settle::LeaveOut, 1) => "1 recibo queda sin ingreso".to_owned(),
+            (Settle::LeaveOut, n) => format!("{n} recibos quedan sin ingreso"),
+        };
+        app.notify_action(text, "Deshacer", move || {
+            app.write(|db| undo.apply(db));
+        });
+    });
+    let act = move |how: Settle, ids: Vec<String>| move |_| settle.call((how, ids.clone()));
+    rsx! {
+        section { class: "taxes__missing", aria_labelledby: "recibos-antiguos",
+            h2 { id: "recibos-antiguos", class: "taxes__result-title",
+                if n == 1 { "1 recibo antiguo no tiene su ingreso" } else { "{n} recibos antiguos no tienen su ingreso" }
+            }
+            p { class: "taxes__lead", "No vemos el pago en tus cuentas. Marca los que correspondan y dinos qué pasó con ellos." }
+            ul { class: "taxes__old",
+                for r in receipts {
+                    li { key: "{r.id}",
+                        label {
+                            input {
+                                r#type: "checkbox",
+                                checked: !left.read().contains(&r.id),
+                                aria_label: "Recibo {r.serie_numero}",
+                                onchange: move |e| {
+                                    let id = r.id.clone();
+                                    left.with_mut(|l| if e.checked() { l.retain(|x| *x != id) } else { l.push(id) });
+                                },
+                            }
+                            span { class: "taxes__old-name",
+                                span { {format!("{} · {}", r.serie_numero, r.client_name.as_deref().unwrap_or("Sin nombre"))} }
+                                span { class: "taxes__note", "{day_month(r.issued_on, today)}" }
+                            }
+                            span { class: "taxes__amount", "{format_money(r.currency, r.net_amount)}" }
+                        }
+                    }
+                }
+            }
+            div { class: "taxes__actions",
+                Button { disabled: none, onclick: act(Settle::Paid, chosen.clone()), "Ya me los pagaron" }
+                Button { variant: Variant::Secondary, disabled: none, onclick: act(Settle::Owed, chosen.clone()), "Todavía me los deben" }
+                Button { variant: Variant::Link, disabled: none, onclick: act(Settle::LeaveOut, chosen.clone()), "No registrar" }
+            }
+        }
+    }
 }
 
 // Emitidos ----------------------------------------------------------------------------------
@@ -31,7 +94,7 @@ pub fn Receipts(receipts: Vec<Receipt>) -> Element {
             div { class: "taxes__section-head",
                 h2 { id: "recibos-emitidos", "Recibos emitidos" }
                 p { class: "taxes__lead",
-                    "Tal como figuran en SOL. Si ya tenías el ingreso por el mismo neto, se vincula; si es reciente y aún no vemos el pago, queda en Por cobrar; si no, Caudal registra el ingreso. Los anulados se guardan, pero no suman."
+                    "Tal como figuran en SOL. Si ya tenías el ingreso por el mismo neto, se vincula; si es reciente y aún no vemos el pago, queda en Por cobrar; de los antiguos te preguntamos. Los anulados se guardan, pero no suman."
                 }
             }
             div { class: "table__frame",

@@ -88,7 +88,7 @@ fn cuenta_el_mes_cerrado() {
     app.see("De S/ 3,000.00 que entraron, gastaste S/ 750.00 y te quedaron S/ 2,250.00.");
     app.see("Gasto por categoría").see("Gasto por origen").see("Ingreso por categoría").see("Ingreso por origen");
     // Con una sola moneda no hace falta nombrarla.
-    app.dont_see("Soles ·").dont_see("TC SUNAT").dont_see("Apartados de");
+    app.dont_see("Soles ·").dont_see("Con dólares").dont_see("Apartados de");
 
     app.js("document.querySelectorAll('.insights__pace-hit')[4].dispatchEvent(new MouseEvent('mouseenter'))");
     app.see("Día 5 · Este mes S/ 600.00 ·").see("S/ 300.00");
@@ -153,7 +153,9 @@ fn la_segunda_moneda_va_plegada_y_no_se_suma() {
         add(db, last, 4, "TIENDA ONLINE", None, usd(spent(20)));
     });
     last_month(&mut app);
-    app.see("Salió S/ 128.40").see("Con dólares al TC SUNAT: saldo ≈ +S/ 59.10 · 1 mov. USD sin TC");
+    app.see("Salió S/ 128.40").see("Con dólares, al tipo de cambio de cada movimiento: saldo ≈ +S/ 59.10 · 1 mov. USD sin TC");
+    // Los dólares pueden cubrir lo que falta en soles: no es "gastaste de más".
+    app.see("Saldo en esta moneda").dont_see("Gastaste de más");
     app.see("Soles · PEN").see("Dólares · USD Ingresos US$ 50.00 Gastos US$ 20.00").dont_see("Ingreso por categoría");
 
     app.click("Ver detalle de Dólares").see("Ingreso por categoría").see("Saldo +US$ 30.00");
@@ -166,7 +168,7 @@ fn solo_en_dolares_es_la_moneda_principal() {
         add(db, month(db, 1), 2, "TIENDA ONLINE", None, NewMovement { currency: Currency::Usd, ..spent(20) });
     });
     last_month(&mut app);
-    app.see("Salió US$ 20.00").see("Gasto por categoría").dont_see("Dólares ·").dont_see("TC SUNAT");
+    app.see("Salió US$ 20.00").see("Gasto por categoría").dont_see("Dólares ·").dont_see("Con dólares");
     assert!(!has(&mut app, "Ver detalle"));
 }
 

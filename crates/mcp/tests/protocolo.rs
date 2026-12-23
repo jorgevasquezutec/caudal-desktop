@@ -161,7 +161,7 @@ async fn responde_con_cifras_exactas() {
     assert_eq!((people["to"].as_str(), people["sentPeople"].as_i64()), (Some("2026-07-15"), Some(1)));
     assert_eq!(people["sent"][0]["totalPen"], "20.00");
     let taxes = call(&c, "impuestos", json!({"year": 2026})).await.unwrap();
-    assert_eq!(taxes["fourthCategory"]["duePen"], "0.00");
+    assert_eq!(taxes["fourthCategory"]["estimatedDuePen"], "0.00");
     assert!(taxes["deduction3Uit"]["capPen"].is_string());
     assert!(call(&c, "impuestos", json!({"year": 1})).await.is_err());
     for tool in ["apartados", "impuestos", "personas", "por_cobrar", "recurrentes", "categorias_y_etiquetas"] {

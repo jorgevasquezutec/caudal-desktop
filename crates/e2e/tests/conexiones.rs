@@ -1,8 +1,10 @@
 //! Por dónde entran los movimientos: agente, archivos y correo.
 
+use caudal_core::dates::{lima_noon, parse_date};
 use caudal_core::models::ExclusionReason;
+use caudal_core::money::Cents;
 use caudal_core::services::documents::{self, DocumentStatus};
-use caudal_core::services::movements::{self, Filter};
+use caudal_core::services::movements::{self, Filter, NewMovement};
 use caudal_core::services::{mailboxes, proposals, rules};
 use caudal_core::Db;
 use caudal_e2e::mail::{answer_consent, FakeGmail, EMAIL};
@@ -115,6 +117,24 @@ fn un_estado_de_ahorros_se_revisa_antes_de_agregarlo() {
     // La segunda vez no duplica.
     app.click("Elegir archivos").see("Todo lo de este estado ya está en Caudal");
     assert_eq!(total(&app.db()), 3);
+}
+
+#[test]
+fn lo_que_coincide_solo_en_el_monto_se_puede_separar() {
+    let dir = files(&[("enero.pdf", &pdf::with_text(STATEMENT))]);
+    let mut app = open_with_files(dir.path(), &[]);
+    app.click("Elegir archivos").see("Faltan 3");
+    let noted = NewMovement {
+        counterparty: Some("TAXI AL CENTRO".into()),
+        occurred_at: Some(lima_noon(parse_date("2026-01-06").unwrap())),
+        ..NewMovement::expense(Cents(6_000))
+    };
+    movements::create(&app.db(), noted).unwrap();
+
+    app.click("Elegir archivos").see("1 coincide en monto y fecha, pero con otro nombre").see("En Caudal:").see("TAXI AL CENTRO");
+    app.see("S/ 60.00").see("Faltan 2").check("«Ferreteria Luna» es otro pago", true).see("Faltan 3").click("Agregar a Caudal");
+    app.see("Se agregaron 3 movimientos");
+    assert_eq!(total(&app.db()), 4);
 }
 
 #[test]

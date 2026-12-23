@@ -7,9 +7,10 @@
 //! declara el mes siguiente, en la fecha que marca el último dígito del RUC.
 //!
 //! Es un estimado y así se muestra:
-//!  - SUNAT cuenta el ingreso al cobrarlo; aquí solo se sabe cuándo se emitió.
-//!  - Un recibo en dólares se convierte con el tipo de cambio del día de cobro,
-//!    que no se conoce: se cuenta aparte y no se suma.
+//!  - SUNAT cuenta el ingreso al cobrarlo. Si el recibo tiene su ingreso, vale esa
+//!    fecha; si no, la de emisión, y se dice cuánto está así.
+//!  - Un recibo en dólares se convierte con el tipo de cambio compra del día de
+//!    cobro. Sin cobro no hay día: se cuenta aparte y no se suma.
 //!  - Se usa el mínimo general, no el de directores ni el de quien además recibe
 //!    renta de 5ta.
 //!
@@ -21,8 +22,9 @@
 use crate::dates::{Period, MONTHS};
 use crate::error::{Error, Result};
 use crate::models::{date_column, json_column, text_enum};
-use crate::money::{format_money, Cents, Currency, Percent};
+use crate::money::{format_money, Cents, Currency, FxRate, Percent};
 use crate::services::rhe::{self, Receipt};
+use crate::services::fx;
 use crate::services::taxes_table::{parse_payments, SunatPayment};
 use crate::Db;
 use chrono::{Datelike, NaiveDate};
@@ -228,9 +230,14 @@ pub struct MonthTax {
     pub period: Period,
     pub receipt_count: usize,
     pub cancelled_count: usize,
-    /// Recibos en dólares, fuera de todas las sumas.
+    /// Recibos en dólares que no se pueden convertir todavía: fuera de las sumas.
     pub foreign_count: usize,
+    /// Recibos en dólares que sí suman, convertidos.
+    pub converted_count: usize,
     pub gross_pen: Cents,
+    /// Parte de `gross_pen` sin un pago registrado: si aún no lo cobraste, todavía
+    /// no toca pagar por ella.
+    pub uncollected_pen: Cents,
     /// Lo cobrado desde enero, incluido este mes: es lo que mira la suspensión.
     pub accumulated_pen: Cents,
     pub withheld_pen: Cents,
@@ -246,6 +253,12 @@ pub struct MonthTax {
 impl MonthTax {
     pub fn is_unpaid(&self) -> bool {
         self.status == MonthStatus::Due && self.paid.is_none()
+    }
+    /// Cuánto menos que el estimado se pagó; `None` si alcanza. Menos de un sol es el
+    /// redondeo de SUNAT.
+    pub fn short_by(&self) -> Option<Cents> {
+        let left = self.due_pen - self.paid.as_ref()?.amount;
+        (self.status == MonthStatus::Due && left >= Cents(100)).then_some(left)
     }
     /// Negativo si ya venció.
     pub fn days_left(&self, today: NaiveDate) -> Option<i64> {
@@ -268,34 +281,81 @@ pub struct TaxSummary {
     pub suspended_from: Option<NaiveDate>,
     pub gross_pen: Cents,
     pub withheld_pen: Cents,
+    /// Lo que tocaba pagar según los recibos: un estimado, no lo pagado.
     pub due_pen: Cents,
+    /// Lo que figura pagado, marcado a mano o traído de SUNAT.
+    pub paid_pen: Cents,
     /// Siempre los doce, de enero a diciembre.
     pub months: Vec<MonthTax>,
+}
+
+/// Un recibo en el día que cuenta para SUNAT.
+#[derive(Debug, Clone)]
+struct Income {
+    on: NaiveDate,
+    collected: bool,
+    cancelled: bool,
+    dollars: bool,
+    /// Honorarios y retención en soles; `None` si no hay con qué convertirlos.
+    pen: Option<(Cents, Cents)>,
+}
+
+impl Income {
+    fn of(r: &Receipt, collected_on: Option<NaiveDate>, rate: Option<FxRate>) -> Self {
+        let dollars = r.currency == Currency::Usd;
+        let amounts = (r.gross_amount, r.income_tax_withheld);
+        Self {
+            on: collected_on.unwrap_or(r.issued_on),
+            collected: collected_on.is_some(),
+            cancelled: r.cancelled,
+            dollars,
+            pen: if dollars { rate.map(|x| (amounts.0.convert(x), amounts.1.convert(x))) } else { Some(amounts) },
+        }
+    }
+}
+
+/// Los recibos que cuentan en `year`: uno de diciembre cobrado en enero es del año siguiente.
+fn incomes(db: &Db, year: i32) -> Result<Vec<Income>> {
+    let collected = rhe::collected_on(db)?;
+    let mut out = vec![];
+    for r in rhe::list(db, None)? {
+        let on = collected.get(&r.id).copied();
+        if on.unwrap_or(r.issued_on).year() != year {
+            continue;
+        }
+        let rate = match on {
+            Some(day) if r.currency == Currency::Usd => fx::buying(db, day)?,
+            _ => None,
+        };
+        out.push(Income::of(&r, on, rate));
+    }
+    Ok(out)
 }
 
 /// La cuenta, sin mirar la base: ni vencimientos ni pagos.
 fn months(
     year: i32,
     thresholds: Option<Thresholds>,
-    receipts: &[Receipt],
+    incomes: &[Income],
     suspended_from: Option<NaiveDate>,
 ) -> Vec<MonthTax> {
     let mut accumulated = Cents::ZERO;
     (1..=12)
         .map(|month| {
             let period = Period { year, month };
-            let issued: Vec<&Receipt> = receipts.iter().filter(|r| Period::of_date(r.issued_on) == period).collect();
-            let valid: Vec<&Receipt> = issued.iter().copied().filter(|r| !r.cancelled).collect();
-            let soles: Vec<&Receipt> = valid.iter().copied().filter(|r| r.currency == Currency::Pen).collect();
-            let gross: Cents = soles.iter().map(|r| r.gross_amount).sum();
-            let withheld: Cents = soles.iter().map(|r| r.income_tax_withheld).sum();
+            let all: Vec<&Income> = incomes.iter().filter(|i| Period::of_date(i.on) == period).collect();
+            let valid: Vec<&Income> = all.iter().copied().filter(|i| !i.cancelled).collect();
+            let counted: Vec<(&Income, (Cents, Cents))> = valid.iter().filter_map(|i| Some((*i, i.pen?))).collect();
+            let gross: Cents = counted.iter().map(|(_, pen)| pen.0).sum();
+            let withheld: Cents = counted.iter().map(|(_, pen)| pen.1).sum();
+            let uncollected: Cents = counted.iter().filter(|(i, _)| !i.collected).map(|(_, pen)| pen.0).sum();
             let advance = gross.percent(FOURTH_CATEGORY_RATE);
             accumulated += gross;
             // Por mes y no por día: un recibo anterior a la constancia, pero del
             // mismo mes, también se da por suspendido.
             let suspended = suspended_from.is_some_and(|d| Period::of_date(d) <= period);
             let status = match thresholds {
-                _ if soles.is_empty() => MonthStatus::None,
+                _ if counted.is_empty() => MonthStatus::None,
                 None => MonthStatus::UnknownThreshold,
                 Some((_, annual)) if suspended && accumulated <= annual => MonthStatus::Suspended,
                 Some((monthly, _)) if gross <= monthly => MonthStatus::BelowThreshold,
@@ -304,10 +364,12 @@ fn months(
             };
             MonthTax {
                 period,
-                receipt_count: soles.len(),
-                cancelled_count: issued.len() - valid.len(),
-                foreign_count: valid.len() - soles.len(),
+                receipt_count: counted.len(),
+                cancelled_count: all.len() - valid.len(),
+                foreign_count: valid.len() - counted.len(),
+                converted_count: counted.iter().filter(|(i, _)| i.dollars).count(),
                 gross_pen: gross,
+                uncollected_pen: uncollected,
                 accumulated_pen: accumulated,
                 withheld_pen: withheld,
                 advance_pen: advance,
@@ -329,7 +391,7 @@ pub fn summary(db: &Db, year: i32) -> Result<TaxSummary> {
         None => uit(db, year)?.map(thresholds_from_uit),
         known => known,
     };
-    let mut months = months(year, thresholds, &rhe::list(db, Some(year))?, suspended_from);
+    let mut months = months(year, thresholds, &incomes(db, year)?, suspended_from);
     for m in &mut months {
         m.due_date = ruc.as_deref().and_then(|r| due_date(m.period, r));
         m.paid = paid.remove(&m.period);
@@ -347,6 +409,7 @@ pub fn summary(db: &Db, year: i32) -> Result<TaxSummary> {
         gross_pen: sum(|m| m.gross_pen),
         withheld_pen: sum(|m| m.withheld_pen),
         due_pen: sum(|m| m.due_pen),
+        paid_pen: sum(|m| m.paid.as_ref().map_or(Cents::ZERO, |p| p.amount)),
         months,
     })
 }
@@ -364,17 +427,17 @@ pub fn current_months(db: &Db) -> Result<Vec<MonthTax>> {
 }
 
 /// El mes que pide atención: el primero sin pagar que aún no vence; si no hay, el
-/// último vencido hace poco. Los anteriores al último mes pagado se saltan: quien
-/// paga un mes posterior está al día. Sin RUC no hay fechas y vale el último mes.
+/// último vencido hace poco. Haber pagado un mes posterior no salda uno anterior.
+/// Sin RUC no hay fechas: vale el último mes, si es posterior al último pagado.
 /// `months` va del más antiguo al más nuevo y puede abarcar dos años.
 pub fn pending_payment(months: &[MonthTax], today: NaiveDate) -> Option<&MonthTax> {
     let after_last_paid = months.iter().rposition(|m| m.paid.is_some()).map_or(0, |i| i + 1);
-    let owed = || months[after_last_paid..].iter().filter(|m| m.is_unpaid());
+    let owed = || months.iter().filter(|m| m.is_unpaid());
     let left = |m: &MonthTax| m.days_left(today);
     owed()
         .find(|m| left(m).is_some_and(|d| d >= 0))
         .or_else(|| owed().rfind(|m| left(m).is_some_and(|d| d >= -OVERDUE_DAYS)))
-        .or_else(|| owed().rfind(|m| m.due_date.is_none()))
+        .or_else(|| months[after_last_paid..].iter().filter(|m| m.is_unpaid()).rfind(|m| m.due_date.is_none()))
 }
 
 // Pagos ---------------------------------------------------------------------------------
@@ -603,6 +666,7 @@ fn forget_reminders(db: &Db, period: Period) -> Result<()> {
 mod tests {
     use super::*;
     use crate::dates::{from_iso, parse_date};
+    use crate::services::receivables;
     use crate::services::rhe_table::tests::{pasted, row};
 
     /// RUC inventado terminado en 3.
@@ -639,7 +703,8 @@ mod tests {
         }
     }
     fn months(year: i32, receipts: &[Receipt], suspended_from: Option<NaiveDate>) -> Vec<MonthTax> {
-        super::months(year, published_thresholds(year), receipts, suspended_from)
+        let incomes: Vec<_> = receipts.iter().map(|r| Income::of(r, None, None)).collect();
+        super::months(year, published_thresholds(year), &incomes, suspended_from)
     }
     fn month(year: i32, receipts: &[Receipt], n: usize) -> MonthTax {
         months(year, receipts, None).remove(n - 1)
@@ -705,6 +770,57 @@ mod tests {
         let m = month(2026, &receipts, 6);
         assert_eq!((m.receipt_count, m.cancelled_count, m.foreign_count), (0, 1, 1));
         assert_eq!((m.status, m.gross_pen), (MonthStatus::None, Cents::ZERO));
+    }
+
+    #[test]
+    fn cada_recibo_cuenta_en_el_mes_en_que_se_cobro() {
+        let db = at("2027-02-13T15:00:00Z");
+        issue(&db, "10/12/2026", "E001-1", "10,000.00");
+        issue(&db, "28/12/2026", "E001-2", "6,000.00");
+        let ids: Vec<_> = rhe::list(&db, None).unwrap().into_iter().map(|r| (r.serie_numero, r.id)).collect();
+        let id = |n: &str| ids.iter().find(|(s, _)| s == n).unwrap().1.clone();
+        let december = |db: &Db| summary(db, 2026).unwrap().months.remove(11);
+        // Sin pago registrado vale la emisión, y se dice.
+        assert_eq!((december(&db).gross_pen, december(&db).uncollected_pen), (Cents(1_600_000), Cents(1_600_000)));
+
+        rhe::settle_old(&db, &[id("E001-1")], rhe::Settle::Paid).unwrap();
+        let owed = receivables::list(&db).unwrap().into_iter().find(|v| v.rhe_receipt_id == Some(id("E001-2")));
+        let owed = owed.map(|v| v.id).unwrap_or_else(|| {
+            rhe::settle_old(&db, &[id("E001-2")], rhe::Settle::Owed).unwrap();
+            receivables::list(&db).unwrap()[0].id.clone()
+        });
+        receivables::add_payment(&db, &owed, Cents(200_000), d("2027-01-08"), None).unwrap();
+        assert_eq!(december(&db).gross_pen, Cents(1_600_000), "le falta una parte");
+        receivables::add_payment(&db, &owed, Cents(400_000), d("2027-01-20"), None).unwrap();
+        assert_eq!((december(&db).gross_pen, december(&db).uncollected_pen), (Cents(1_000_000), Cents::ZERO));
+        let january = summary(&db, 2027).unwrap().months.remove(0);
+        assert_eq!((january.gross_pen, january.receipt_count), (Cents(600_000), 1));
+    }
+
+    #[test]
+    fn un_recibo_en_dolares_suma_al_cobrarlo_con_la_compra_de_ese_dia() {
+        let db = at("2027-02-13T15:00:00Z");
+        let r = row(&[(0, "10/11/2026"), (2, "E001-1"), (9, "DOLARES"), (10, "2,000.00"), (11, "0.00"), (16, "2,000.00")]);
+        rhe::import(&db, &pasted(&[r])).unwrap();
+        fx::save(&db, d("2026-11-10"), FxRate(34_000), FxRate(35_000)).unwrap();
+        let november = |db: &Db| summary(db, 2026).unwrap().months.remove(10);
+        assert_eq!((november(&db).foreign_count, november(&db).status), (1, MonthStatus::None));
+        let id = rhe::list(&db, None).unwrap()[0].id.clone();
+        rhe::settle_old(&db, &[id], rhe::Settle::Paid).unwrap();
+        let m = november(&db);
+        assert_eq!((m.foreign_count, m.converted_count, m.gross_pen), (0, 1, Cents(680_000)));
+        assert_eq!((m.status, m.due_pen), (MonthStatus::Due, Cents(54_400)));
+    }
+
+    #[test]
+    fn pagar_menos_que_el_estimado_se_nota() {
+        let db = december();
+        issue(&db, "10/11/2026", "E001-1", "10,000.00");
+        mark_paid(&db, p("2026-11"), Some(Cents(30_000)), None).unwrap();
+        let s = summary(&db, 2026).unwrap();
+        assert_eq!((s.due_pen, s.paid_pen, s.months[10].short_by()), (Cents(80_000), Cents(30_000), Some(Cents(50_000))));
+        mark_paid(&db, p("2026-11"), Some(Cents(79_950)), None).unwrap();
+        assert_eq!(summary(&db, 2026).unwrap().months[10].short_by(), None, "SUNAT redondea a soles");
     }
 
     #[test]
@@ -965,8 +1081,12 @@ mod tests {
     }
 
     #[test]
-    fn pagar_un_mes_da_por_resueltos_los_anteriores() {
+    fn pagar_un_mes_no_salda_los_anteriores() {
         let all = [owed("2026-09", Some("2026-10-20")), settled("2026-10", "2026-11-18")];
+        assert_eq!(pending(&all, "2026-11-20").as_deref(), Some("2026-09"));
+        assert_eq!(pending(&all, "2026-12-20"), None, "a los 46 días ya no insiste");
+        // Sin fechas no se sabe si lo anterior está atrasado o ya se resolvió.
+        let all = [owed("2026-09", None), MonthTax { due_date: None, ..settled("2026-10", "2026-11-18") }];
         assert_eq!(pending(&all, "2026-11-20"), None);
         let all = [settled("2026-10", "2026-11-18"), owed("2026-11", Some("2026-12-21"))];
         assert_eq!(pending(&all, "2026-11-20").as_deref(), Some("2026-11"));

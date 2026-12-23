@@ -8,7 +8,7 @@ use crate::ui::work::use_work;
 use caudal_core::dates::{short_date, Period};
 use caudal_core::models::ExclusionReason;
 use caudal_core::money::{format_money, Cents, Currency};
-use caudal_core::services::statement_import::Summary;
+use caudal_core::services::statement_import::{self, Alike, Summary};
 use dioxus::html::HasFileData;
 use dioxus::prelude::*;
 use std::path::PathBuf;
@@ -49,7 +49,7 @@ pub fn Files() -> Element {
             .enumerate()
             .filter(|(_, r)| has_new(&r.outcome))
             .filter_map(|(i, r)| match &r.outcome {
-                Ok(Outcome::Statement(found)) => Some((i, (r.path.clone(), found.0.clone()))),
+                Ok(Outcome::Statement(found)) => Some((i, (r.path.clone(), (**found).clone()))),
                 _ => None,
             })
             .unzip();
@@ -74,6 +74,24 @@ pub fn Files() -> Element {
         adding.set(false);
         app.refresh();
     };
+    // "Es otro pago" cambia lo que se agregaría: se vuelve a cruzar.
+    let separate = use_callback(move |(path, row, apart): (PathBuf, usize, bool)| {
+        let found = results.read().iter().find(|r| r.path == path).and_then(|r| match &r.outcome {
+            Ok(Outcome::Statement(found)) => Some(found.clone()),
+            _ => None,
+        });
+        let Some(mut found) = found else { return };
+        if apart {
+            found.separate.insert(row);
+        } else {
+            found.separate.remove(&row);
+        }
+        let Some(summary) = app.peek(|db| statement_import::preview(db, &found.statement, &found.separate)) else { return };
+        found.summary = summary;
+        if let Some(r) = results.write().iter_mut().find(|r| r.path == path) {
+            r.outcome = Ok(Outcome::Statement(found));
+        }
+    });
     rsx! {
         Card { title: "Archivos",
             div { class: "gmail__card",
@@ -110,7 +128,16 @@ pub fn Files() -> Element {
                                 Ok(Outcome::Imported(n)) => rsx! { span { class: "gmail__summary-created", "Se agregaron {n} movimientos" } },
                                 Ok(Outcome::Repeated) => rsx! { span { class: "gmail__summary-notice", "Ya lo habías subido: no había nada nuevo" } },
                                 Ok(Outcome::Waiting) => rsx! { span { class: "gmail__summary-notice", "Quedó para tu agente, arriba" } },
-                                Ok(Outcome::Statement(found)) => rsx! { Statement { summary: found.1 } },
+                                Ok(Outcome::Statement(found)) => rsx! {
+                                    Statement {
+                                        summary: found.summary,
+                                        separate: found.separate.iter().copied().collect::<Vec<_>>(),
+                                        onseparate: {
+                                            let path = r.path.clone();
+                                            move |(row, apart)| separate.call((path.clone(), row, apart))
+                                        },
+                                    }
+                                },
                             }
                         }
                     }
@@ -131,14 +158,14 @@ pub fn Files() -> Element {
 
 /// Un estado de ahorros con algo que Caudal todavía no tiene.
 fn has_new(outcome: &Result<Outcome, String>) -> bool {
-    matches!(outcome, Ok(Outcome::Statement(found)) if found.1.created + found.1.created_excluded > 0)
+    matches!(outcome, Ok(Outcome::Statement(found)) if found.summary.created + found.summary.created_excluded > 0)
 }
 
 /// "Interbank · Enero 2026" dice más que el nombre que el banco le puso al archivo.
 fn title(r: &FileResult) -> String {
     match &r.outcome {
         Ok(Outcome::Statement(found)) => {
-            format!("{} · {}", found.1.bank.name(), Period::of_date(found.1.period_end).label())
+            format!("{} · {}", found.summary.bank.name(), Period::of_date(found.summary.period_end).label())
         }
         _ => r.name.clone(),
     }
@@ -155,13 +182,21 @@ fn done_text(sum: Added) -> String {
 
 /// Qué agregaría un estado de ahorros, antes de agregarlo.
 #[component]
-fn Statement(summary: Summary) -> Element {
+fn Statement(summary: Summary, separate: Vec<usize>, onseparate: EventHandler<(usize, bool)>) -> Element {
     let s = summary;
     let new = s.created + s.created_excluded;
     let money = |c: Cents| format_money(Currency::Pen, c);
     rsx! {
         span { class: "gmail__connection-meta",
             "{s.bank.name()} {s.account} · del {short_date(s.period_start)} al {short_date(s.period_end)} · {s.lines} operaciones"
+        }
+        if s.fees > 0 {
+            span { class: "gmail__connection-meta",
+                if s.fees == 1 { "1 cobro del banco (ITF o mantenimiento) no se agrega." } else { "{s.fees} cobros del banco (ITF o mantenimiento) no se agregan." }
+            }
+        }
+        if !s.alike.is_empty() {
+            AlikeLines { lines: s.alike.clone(), separate, onseparate }
         }
         if new == 0 {
             span { class: "gmail__summary-notice", "Todo lo de este estado ya está en Caudal." }
@@ -196,6 +231,39 @@ fn Statement(summary: Summary) -> Element {
                                 }
                             }
                             span { "{money(l.amount)}" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Se dieron por ya anotadas solo por el monto y la fecha: la persona puede decir que no.
+#[component]
+fn AlikeLines(lines: Vec<Alike>, separate: Vec<usize>, onseparate: EventHandler<(usize, bool)>) -> Element {
+    let n = lines.len();
+    rsx! {
+        details { open: true,
+            summary {
+                if n == 1 { "1 coincide en monto y fecha, pero con otro nombre" } else { "{n} coinciden en monto y fecha, pero con otro nombre" }
+            }
+            p { class: "gmail__connection-meta", "Se toman como el mismo pago. Marca los que sean otro, para agregarlos." }
+            ul { class: "inbox__alike",
+                for l in lines {
+                    li { key: "{l.row}",
+                        label {
+                            input {
+                                r#type: "checkbox",
+                                checked: separate.contains(&l.row),
+                                aria_label: "«{l.description}» es otro pago",
+                                onchange: move |e| onseparate.call((l.row, e.checked())),
+                            }
+                            span { class: "inbox__alike-names",
+                                span { "{short_date(l.date)} · {l.description}" }
+                                span { class: "gmail__connection-meta", "En Caudal: {short_date(l.noted_on)} · {l.noted_as}" }
+                            }
+                            span { "{format_money(Currency::Pen, l.amount)}" }
                         }
                     }
                 }

@@ -1,9 +1,9 @@
 //! Registrar, buscar, corregir y borrar movimientos en la app real.
 
 use caudal_core::dates::lima_noon;
-use caudal_core::models::{Movement, MovementSource};
+use caudal_core::models::{Movement, MovementKind, MovementSource};
 use caudal_core::money::{Cents, Currency, FxRate};
-use caudal_core::services::movements::{self, Filter, NewMovement};
+use caudal_core::services::movements::{self, Filter, NewMovement, Patch};
 use caudal_core::services::{fx, rules, tags};
 use caudal_core::Db;
 use caudal_e2e::App;
@@ -115,6 +115,71 @@ fn acciones_sobre_varios_con_deshacer() {
     app.check("Seleccionar todos los de la lista", true).see("3 seleccionados");
     app.click("Etiqueta").click("#Pareja");
     app.until("tres etiquetados", |db| all(db).iter().all(|m| m.tags.len() == 1));
+}
+
+#[test]
+fn borra_varios_y_quita_etiquetas_con_deshacer() {
+    let mut app = App::open(|db| {
+        let tag = tags::create(db, "Pareja").unwrap().id;
+        for who in ["UNO", "DOS", "TRES"] {
+            let m = expense(db, 1000, who);
+            if who != "TRES" {
+                movements::update(db, &m.id, Patch { tag_ids: Some(vec![tag.clone()]), ..Default::default() }).unwrap();
+            }
+        }
+    });
+    app.go("movimientos").check("Seleccionar TRES", true).see("1 seleccionado").dont_see("Quitar etiqueta");
+    app.check("Seleccionar UNO", true).click("Quitar etiqueta").click("#Pareja").see("2 movimientos actualizados");
+    app.until("queda una etiquetada", |db| all(db).iter().filter(|m| !m.tags.is_empty()).count() == 1);
+
+    app.check("Seleccionar UNO", true).check("Seleccionar DOS", true).click("Eliminar").see("¿Eliminar 2 movimientos?");
+    app.click("Cancelar").see("2 seleccionados").click("Eliminar").see("¿Eliminar 2").click("Eliminar");
+    app.see("2 movimientos eliminados").dont_see("DOS").see("TRES");
+    assert_eq!(all(&app.db()).len(), 1);
+    app.click("Deshacer").see("DOS");
+    let back = all(&app.db());
+    assert_eq!((back.len(), back.iter().filter(|m| !m.tags.is_empty()).count()), (3, 1), "con sus etiquetas");
+}
+
+#[test]
+fn corrige_tipo_moneda_y_tasa() {
+    let mut app = App::open(|db| {
+        fx::save(db, db.today(), FxRate(37_000), FxRate(37_500)).unwrap();
+        expense(db, 1000, "TIENDA");
+    });
+    app.go("movimientos").see("TIENDA");
+    app.js("document.querySelector('tr[id^=\"fila-\"]').click()");
+    app.see("Editar movimiento").click("US$").fill("Tipo de cambio", "4").click("Guardar cambios").see("-US$ 10.00");
+    app.until("la tasa escrita", |db| all(db)[0].fx_rate == Some(FxRate(40_000)));
+    // Vacío vuelve a la de SUNAT.
+    app.fill("Tipo de cambio", "").click("Guardar cambios");
+    app.until("la de SUNAT", |db| all(db)[0].fx_rate == Some(FxRate(37_500)));
+    assert_eq!(app.value("Tipo de cambio"), "3.75");
+    app.click("Ingreso").click("S/").click("Guardar cambios").see("+S/ 10.00");
+    let m = all(&app.db()).remove(0);
+    assert_eq!((m.kind, m.currency, m.fx_rate), (MovementKind::Income, Currency::Pen, None));
+}
+
+#[test]
+fn lo_que_no_se_contabiliza_se_lista_sin_sumarse() {
+    let mut app = App::open(|db| {
+        expense(db, 1000, "CUENTA");
+        let out = expense(db, 5000, "NO CUENTA");
+        movements::update(db, &out.id, Patch { excluded: Some(true), ..Default::default() }).unwrap();
+    });
+    app.go("movimientos").see("CUENTA").click("Reportes").click("No contabilizados");
+    app.see("NO CUENTA").see("1 movimiento").see("No suma en tus totales").dont_see("S/ 60.00");
+}
+
+#[test]
+fn exporta_el_mes_para_el_contador() {
+    let out = tempfile::tempdir().unwrap();
+    let mut app = App::open_with(caudal_e2e::demo, &[("CAUDAL_E2E_SAVE_DIR", out.path().to_str().unwrap())]);
+    app.go("movimientos").click("Exportar").click("CSV del mes para tu contador").see("Guardado en");
+    let file = std::fs::read_dir(out.path()).unwrap().next().unwrap().unwrap().path();
+    assert!(file.file_name().unwrap().to_str().unwrap().starts_with("contador-"));
+    let csv = std::fs::read_to_string(&file).unwrap();
+    assert!(csv.contains("Comprobante adjunto") && csv.contains("Concepto deducible"), "{csv}");
 }
 
 #[test]

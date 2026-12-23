@@ -36,7 +36,13 @@ fn cells(line: &str) -> Vec<String> {
     line.strip_suffix('|').unwrap_or(line).split('|').map(|c| c.trim().to_owned()).collect()
 }
 
+/// Algunos modelos parten las celdas con `<br>`; el resto del HTML se ve como texto.
+fn without_breaks(source: &str) -> String {
+    source.replace("<br>", " · ").replace("<br/>", " · ").replace("<br />", " · ")
+}
+
 fn parse(source: &str) -> Vec<Block> {
+    let source = &without_breaks(source);
     let lines: Vec<&str> = source.lines().collect();
     let mut out: Vec<Block> = vec![];
     let mut i = 0;

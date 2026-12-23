@@ -64,6 +64,11 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<DonationReceipt> {
 }
 
 /// Del más antiguo al más nuevo.
+/// ¿Hay alguno guardado?
+pub fn any(db: &Db) -> Result<bool> {
+    Ok(db.conn.query_row("select exists(select 1 from donation_receipts)", [], |r| r.get(0))?)
+}
+
 pub fn list(db: &Db) -> Result<Vec<DonationReceipt>> {
     let mut st = db.conn.prepare_cached(
         "select d.*, m.occurred_at as paid_at from donation_receipts d

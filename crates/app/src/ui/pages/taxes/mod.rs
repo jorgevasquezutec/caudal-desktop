@@ -17,7 +17,7 @@ use chrono::{Datelike, NaiveDate};
 use dioxus::prelude::*;
 use import::Import;
 use pay::{PayDrawer, RucLine, SuspensionLine};
-use receipts::{EmitDrawer, Receipts};
+use receipts::{EmitDrawer, Receipts, Unsettled};
 
 pub use receipts::NewReceipt;
 
@@ -75,6 +75,7 @@ pub fn Taxes() -> Element {
     let receipts = app.read(|db| rhe::list(db, Some(year())))?;
     // Lo que falta emitir no depende del año que se mira.
     let drafts = app.read(|db| rhe::drafts(db, Some(DraftStatus::Pending)))?;
+    let unsettled = app.read(rhe::unsettled)?;
     let minimum = summary.monthly_threshold_pen.map_or("del mínimo del año".to_owned(), |m| format!("de {}", round_pen(m)));
     let has_receipts = !receipts.is_empty();
     let onpay = move |m| panel.set(Some(Panel::Pay(m)));
@@ -89,6 +90,9 @@ pub fn Taxes() -> Element {
             },
             Card {
                 Overview { key: "{year}", summary: summary.clone(), today, has_receipts, onpay, onimport: move |_| panel.set(Some(Panel::Import)) }
+            }
+            if !unsettled.is_empty() {
+                Unsettled { receipts: unsettled, today }
             }
             if !drafts.is_empty() {
                 receipts::Drafts { drafts, onemit: move |d| panel.set(Some(Panel::Emit(d))) }
@@ -149,6 +153,8 @@ fn Overview(
     let current = if closed { vec![] } else { app.read(taxes::current_months)? };
     let (main, overdue) = if closed { (None, vec![]) } else { headline(&summary, &current, today) };
     let foreign: usize = summary.months.iter().map(|m| m.foreign_count).sum();
+    let converted: usize = summary.months.iter().map(|m| m.converted_count).sum();
+    let uncollected: Cents = summary.months.iter().map(|m| m.uncollected_pen).sum();
     let shown = main.is_some() || has_receipts;
     // Sin RUC no hay fecha: se pide justo cuando hace falta.
     let ask_ruc = summary.ruc.is_none() && main.as_ref().is_some_and(MonthTax::is_unpaid);
@@ -160,14 +166,14 @@ fn Overview(
                 h2 { class: "taxes__statement",
                     // Sin el mínimo, un S/ 0.00 sería afirmar que no había nada que pagar.
                     if summary.monthly_threshold_pen.is_some() {
-                        "En {year} los pagos a cuenta sumaron "
+                        "En {year} te tocaba pagar a cuenta "
                         span { class: "taxes__figure", "{pen(summary.due_pen)}" }
                     } else {
                         "No tenemos el mínimo de {year} para calcular los pagos a cuenta"
                     }
                 }
                 p { class: "taxes__derivation",
-                    "Cobraste {pen(summary.gross_pen)} y te retuvieron {pen(summary.withheld_pen)}. Lo que pagaste a cuenta se descuenta en tu declaración anual."
+                    "Cobraste {pen(summary.gross_pen)} y te retuvieron {pen(summary.withheld_pen)}. En Caudal figuran {pen(summary.paid_pen)} pagados. Lo que pagaste a cuenta se descuenta en tu declaración anual."
                 }
             } else {
                 div { class: "taxes__stack",
@@ -191,11 +197,17 @@ fn Overview(
             }
             if shown {
                 p { class: "taxes__disclaimer",
-                    "Es un estimado. SUNAT cuenta el ingreso cuando lo cobras y aquí usamos la fecha del recibo, que casi siempre coincide. Caudal no ve SOL: solo sabe que pagaste lo que tú le marcas o le traes. Revisa tu situación en SOL antes de pagar."
+                    "Es un estimado. SUNAT cuenta el ingreso en el mes en que lo cobras: usamos el día del pago si lo tenemos. Caudal no ve SOL: solo sabe que pagaste lo que tú le marcas o le traes. Revisa tu situación en SOL antes de pagar."
+                    if uncollected.is_positive() {
+                        " {pen(uncollected)} no tienen un pago registrado y van en el mes del recibo: si aún no los cobras, todavía no toca pagar por ellos."
+                    }
+                    if converted > 0 {
+                        " Lo cobrado en dólares va al tipo de cambio compra de SUNAT del día en que lo cobraste."
+                    }
                     if foreign == 1 {
-                        " 1 recibo en dólares no está sumado: se convierte al tipo de cambio de SUNAT del día de cobro."
+                        " 1 recibo en dólares no está sumado: falta su pago, o el tipo de cambio de ese día."
                     } else if foreign > 1 {
-                        " {foreign} recibos en dólares no están sumados: se convierten al tipo de cambio de SUNAT del día de cobro."
+                        " {foreign} recibos en dólares no están sumados: faltan sus pagos, o el tipo de cambio de esos días."
                     }
                     if summary.thresholds_from_uit {
                         " El mínimo de {year} lo calculamos con la UIT de ese año, que se corrige en Deducción 3 UIT."
@@ -280,6 +292,9 @@ fn Headline(month: MonthTax, summary: TaxSummary, today: NaiveDate, onpay: Event
         } else {
             p { class: "taxes__derivation",
                 "8 % de {pen(m.gross_pen)} cobrados = {pen(m.advance_pen)}{withheld}."
+                if let Some(less) = m.short_by() {
+                    " Pagaste {pen(less)} menos que ese estimado."
+                }
                 if owed {
                     " Se declara y paga en {next_month} con el Formulario 616{when}"
                 }
@@ -331,7 +346,11 @@ fn Months(summary: TaxSummary, today: NaiveDate, onpay: EventHandler<MonthTax>) 
     let empty: Vec<Period> = empty.iter().map(|m| m.period).collect();
     let (gross, withheld) = (pen(summary.gross_pen), pen(summary.withheld_pen));
     let sums = match summary.monthly_threshold_pen {
-        Some(_) => format!("{gross} cobrados, {withheld} retenidos y {} en pagos a cuenta", pen(summary.due_pen)),
+        Some(_) => format!(
+            "{gross} cobrados y {withheld} retenidos. Te tocaba pagar a cuenta {} y figuran {} pagados",
+            pen(summary.due_pen),
+            pen(summary.paid_pen)
+        ),
         None => format!("{gross} cobrados y {withheld} retenidos"),
     };
     let intro = if summary.year < today.year() { format!("En {} sumaste", summary.year) } else { "En el año llevas".to_owned() };
@@ -384,7 +403,7 @@ fn MonthRow(month: MonthTax, has_ruc: bool, today: NaiveDate, onpay: EventHandle
         1 => " · 1 anulado".to_owned(),
         n => format!(" · {n} anulados"),
     };
-    let foreign = if m.foreign_count > 0 { format!(" · {} en dólares", m.foreign_count) } else { String::new() };
+    let foreign = if m.foreign_count > 0 { format!(" · {} en dólares sin sumar", m.foreign_count) } else { String::new() };
     let late = m.is_unpaid() && m.days_left(today).is_some_and(|d| d < 0);
     let (ask, edit) = (m.clone(), m.clone());
     rsx! {
@@ -412,7 +431,7 @@ fn MonthRow(month: MonthTax, has_ruc: bool, today: NaiveDate, onpay: EventHandle
                         MonthStatus::None => rsx! { span { class: "taxes__quiet", "—" } },
                     }
                     if let Some(p) = m.paid.clone() {
-                        PaidNote { payment: p, due: m.due_pen, today }
+                        PaidNote { payment: p, less: m.short_by(), today }
                     }
                     if m.paid.as_ref().is_some_and(|p| p.source == PaymentSource::Manual) {
                         Button { variant: Variant::Link, label: "Corregir el pago de {name}", onclick: move |_| onpay.call(edit.clone()), "Corregir" }
@@ -438,15 +457,14 @@ fn MonthRow(month: MonthTax, has_ruc: bool, today: NaiveDate, onpay: EventHandle
 
 /// Lo que viene de SUNAT se dice verificado; lo demás es la palabra del usuario.
 #[component]
-fn PaidNote(payment: taxes::TaxPayment, due: Cents, today: NaiveDate) -> Element {
+fn PaidNote(payment: taxes::TaxPayment, less: Option<Cents>, today: NaiveDate) -> Element {
     let verified = payment.source == PaymentSource::Sunat;
     let how = if verified { "verificado en SUNAT" } else { "marcado por ti" };
     let reference = payment.reference.map(|r| format!("Constancia SUNAT: {r}"));
     // El estimado puede estar mal: pagar menos es un dato, no una alarma.
-    let less = due - payment.amount;
     rsx! {
         span { class: "taxes__note", title: reference, "{pen(payment.amount)} el {day_month(payment.paid_on, today)} · {how}" }
-        if verified && less >= Cents(100) {
+        if let Some(less) = less {
             span { class: "taxes__note", "Pagaste {pen(less)} menos que el estimado" }
         }
     }

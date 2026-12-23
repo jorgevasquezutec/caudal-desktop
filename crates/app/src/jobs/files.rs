@@ -3,16 +3,25 @@
 use super::parser_deps;
 use caudal_core::parsers::{AccountStatement, ParserDeps};
 use caudal_core::services::documents::{self, DocumentStatus, FileContent};
-use caudal_core::services::statement_import::{self, Summary};
+use caudal_core::services::statement_import::{self, Separate, Summary};
 use caudal_core::Db;
 use std::path::{Path, PathBuf};
 
 pub const EXTENSIONS: [&str; 9] = ["pdf", "eml", "png", "jpg", "jpeg", "webp", "gif", "csv", "txt"];
 
+/// Un estado de ahorros leído, por confirmar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Found {
+    pub statement: AccountStatement,
+    pub summary: Summary,
+    /// Las líneas que, según la persona, no son el movimiento que se les parece.
+    pub separate: Separate,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
     /// Estado de ahorros: se muestra qué agregaría y se confirma.
-    Statement(Box<(AccountStatement, Summary)>),
+    Statement(Box<Found>),
     /// Se entendió y ya creó estos movimientos.
     Imported(usize),
     /// Ya se había leído antes.
@@ -49,7 +58,7 @@ pub fn read(db: &Db, data_dir: &Path, paths: Vec<PathBuf>) -> Vec<FileResult> {
         })
         .collect();
     results.sort_by_key(|r| match &r.outcome {
-        Ok(Outcome::Statement(found)) => Some(found.0.period_end),
+        Ok(Outcome::Statement(found)) => Some(found.statement.period_end),
         _ => None,
     });
     results
@@ -82,9 +91,9 @@ fn read_one(
     let (content_type, content) = match extension.as_str() {
         "pdf" => {
             let content = documents::read_pdf(&bytes, super::statement_secret().as_deref(), deps).map_err(text)?;
-            if let FileContent::Account(statement) = content {
-                let summary = statement_import::preview(db, &statement).map_err(text)?;
-                return Ok(Outcome::Statement(Box::new((statement, summary))));
+            if let FileContent::Account(statement, separate) = content {
+                let summary = statement_import::preview(db, &statement, &separate).map_err(text)?;
+                return Ok(Outcome::Statement(Box::new(Found { statement, summary, separate })));
             }
             ("application/pdf", content)
         }
@@ -115,16 +124,17 @@ fn outcome(done: documents::Ingested) -> Result<Outcome, String> {
 pub fn import_statements(
     db: &Db,
     data_dir: &Path,
-    list: Vec<(PathBuf, AccountStatement)>,
+    list: Vec<(PathBuf, Found)>,
 ) -> Vec<Result<Added, String>> {
-    list.into_iter().map(|(path, statement)| import_statement(db, data_dir, &path, statement)).collect()
+    list.into_iter().map(|(path, found)| import_statement(db, data_dir, &path, found)).collect()
 }
 
-fn import_statement(db: &Db, data_dir: &Path, path: &Path, statement: AccountStatement) -> Result<Added, String> {
+fn import_statement(db: &Db, data_dir: &Path, path: &Path, found: Found) -> Result<Added, String> {
+    let Found { statement, separate, .. } = found;
     let bytes = std::fs::read(path).map_err(|e| format!("No se pudo abrir: {e}"))?;
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let excluded = statement_import::preview(db, &statement).map_err(|e| e.to_string())?.created_excluded;
-    documents::ingest_file(db, data_dir, &name, "application/pdf", &bytes, FileContent::Account(statement))
+    let excluded = statement_import::preview(db, &statement, &separate).map_err(|e| e.to_string())?.created_excluded;
+    documents::ingest_file(db, data_dir, &name, "application/pdf", &bytes, FileContent::Account(statement, separate))
         .map(|done| Added { total: done.created, excluded })
         .map_err(|e| e.to_string())
 }

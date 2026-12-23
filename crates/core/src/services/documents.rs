@@ -7,8 +7,9 @@ use crate::dates::to_iso;
 use crate::db::new_id;
 use crate::error::{Error, Result};
 use crate::models::{instant_column, text_enum, MovementKind, MovementSource};
-use crate::parsers::{self, Outcome, ParsedMovement, ParserDeps, RawEmail, UserIgnoreRule};
+use crate::parsers::{self, CardContent, Outcome, ParsedMovement, ParserDeps, RawEmail, UserIgnoreRule};
 use crate::services::movements::{self, NewMovement};
+use crate::services::statement_import::Separate;
 use crate::services::{attachments, donation_receipts, fx};
 use crate::text::same_merchant;
 use crate::Db;
@@ -114,6 +115,19 @@ pub fn count(db: &Db, status: DocumentStatus) -> Result<i64> {
 
 pub fn set_status(db: &Db, id: &str, status: DocumentStatus, note: Option<&str>) -> Result<()> {
     db.conn.execute("update documents set status = ?1, error = ?2 where id = ?3", params![status, note, id])?;
+    Ok(())
+}
+
+/// Los que se leyeron a medias: `error` dice qué faltó.
+pub fn incomplete(db: &Db) -> Result<Vec<Document>> {
+    let mut st = db.conn.prepare_cached("select * from documents where status = 'done' and error is not null order by received_at desc")?;
+    let rows = st.query_map([], from_row)?.collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
+/// La persona ya completó lo que faltaba.
+pub fn completed(db: &Db, id: &str) -> Result<()> {
+    db.conn.execute("update documents set error = null where id = ?1 and status = 'done'", [id])?;
     Ok(())
 }
 
@@ -335,10 +349,10 @@ pub fn ingest_email(db: &Db, external_id: &str, email: &RawEmail, deps: &dyn Par
     db.tx(|| {
         let mut created = 0;
         let (status, document_id) = match outcome {
-            Outcome::Movements { matched_by, movements } if movements.is_empty() => {
+            Outcome::Movements { matched_by, movements, .. } if movements.is_empty() => {
                 (DocumentStatus::NeedsAgent, done(DocumentStatus::NeedsAgent, Some(&matched_by), None)?)
             }
-            Outcome::Movements { matched_by, movements } => {
+            Outcome::Movements { matched_by, movements, notice } => {
                 let duplicate = match movements.as_slice() {
                     [only] => is_duplicate(db, only, external_id, &email.subject)?,
                     _ => false,
@@ -346,7 +360,7 @@ pub fn ingest_email(db: &Db, external_id: &str, email: &RawEmail, deps: &dyn Par
                 if duplicate {
                     (DocumentStatus::Ignored, done(DocumentStatus::Ignored, Some(DUPLICATE_RULE), None)?)
                 } else {
-                    let id = done(DocumentStatus::Done, Some(&matched_by), None)?;
+                    let id = done(DocumentStatus::Done, Some(&matched_by), notice.as_deref())?;
                     let is_card = parsers::is_card_statement(&matched_by);
                     created = insert_all(db, &id, MovementSource::Email, movements, is_card)?;
                     (DocumentStatus::Done, id)
@@ -377,9 +391,10 @@ pub fn ingest_email(db: &Db, external_id: &str, email: &RawEmail, deps: &dyn Par
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileContent {
     /// Estado de ahorros: se muestra lo que haría y se confirma antes de importar.
-    Account(parsers::AccountStatement),
+    /// Con las filas que, según la persona, no son el movimiento que se les parece.
+    Account(parsers::AccountStatement, Separate),
     /// Estado de tarjeta con sus consumos.
-    Card(Vec<ParsedMovement>),
+    Card(CardContent),
     /// Texto sin formato conocido.
     Text(String),
 }
@@ -388,7 +403,7 @@ pub enum FileContent {
 pub fn read_pdf(pdf: &[u8], password: Option<&str>, deps: &dyn ParserDeps) -> Result<FileContent> {
     let text = deps.pdf_layout(pdf, password).map_err(Error::Invalid)?;
     if let Some(statement) = parsers::parse_account_statement(&text) {
-        return statement.map(FileContent::Account).map_err(Error::Invalid);
+        return statement.map(|s| FileContent::Account(s, Separate::new())).map_err(Error::Invalid);
     }
     if let Some(card) = parsers::parse_card_statement(&text) {
         return card.map(FileContent::Card).map_err(Error::Invalid);
@@ -426,18 +441,18 @@ pub fn ingest_file(
         })
         .optional()?;
     db.tx(|| match content {
-        FileContent::Account(statement) => {
+        FileContent::Account(statement, separate) => {
             let id = record(db, &new, DocumentStatus::Done, Some("estado-de-cuenta"), None, "")?;
-            let summary = super::statement_import::import(db, &statement)?;
+            let summary = super::statement_import::import(db, &statement, &separate)?;
             Ok(Ingested {
                 document_id: id,
                 status: DocumentStatus::Done,
                 created: summary.created + summary.created_excluded,
             })
         }
-        FileContent::Card(items) => {
-            let id = record(db, &new, DocumentStatus::Done, Some("estado-de-tarjeta"), None, "")?;
-            let created = insert_all(db, &id, MovementSource::Statement, items, true)?;
+        FileContent::Card(card) => {
+            let id = record(db, &new, DocumentStatus::Done, Some("estado-de-tarjeta"), card.notice.as_deref(), "")?;
+            let created = insert_all(db, &id, MovementSource::Statement, card.movements, true)?;
             Ok(Ingested { document_id: id, status: DocumentStatus::Done, created })
         }
         FileContent::Text(text) => {
@@ -763,7 +778,8 @@ mod tests {
             counterparty: Some("CAFE".into()),
         };
         // Dos cafés iguales el mismo día son dos consumos.
-        let card = FileContent::Card(vec![item.clone(), item]);
+        let notice = Some("Trae 1 consumo en cuotas".to_owned());
+        let card = FileContent::Card(CardContent { movements: vec![item.clone(), item], notice });
         let r = ingest_file(&db, dir.path(), "eecc.pdf", "application/pdf", b"%PDF", card.clone()).unwrap();
         let again_card = card.clone();
         assert_eq!((r.status, r.created), (DocumentStatus::Done, 2));
@@ -773,6 +789,11 @@ mod tests {
         let other = ingest_file(&db, dir.path(), "otro.pdf", "application/pdf", b"%PDF-2", again_card).unwrap();
         assert_ne!(other.document_id, r.document_id);
         assert_eq!((other.created, all(&db).len()), (0, 2));
+        // Lo que no se pudo leer queda a la vista hasta que la persona lo resuelva.
+        assert_eq!(incomplete(&db).unwrap()[0].error.as_deref(), Some("Trae 1 consumo en cuotas"));
+        completed(&db, &r.document_id).unwrap();
+        completed(&db, &other.document_id).unwrap();
+        assert!(incomplete(&db).unwrap().is_empty());
     }
 
     #[test]

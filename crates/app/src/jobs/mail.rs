@@ -3,6 +3,7 @@
 use super::parser_deps;
 use caudal_core::parsers;
 use caudal_core::services::documents::{self, DocumentStatus};
+use caudal_core::services::donation_receipts;
 use caudal_core::services::mailboxes::{self, Mailbox};
 use caudal_core::Db;
 use caudal_net::error::Error;
@@ -89,9 +90,14 @@ pub fn disconnect(db: &Db, mailbox: &Mailbox) -> Result<(), String> {
     mailboxes::disconnect(db, &mailbox.id).map_err(|e| e.to_string())
 }
 
-/// Bancos conocidos más los que agregó la persona.
+/// Bancos conocidos más los que agregó la persona. Los recibos de donación, solo si
+/// ya los usa: Caudal no pregunta por ellos en el buzón de todos.
 fn senders(db: &Db) -> Vec<String> {
-    let extra: Vec<String> = db.setting(EXTRA_SENDERS).ok().flatten().unwrap_or_default();
+    let mut extra: Vec<String> = db.setting(EXTRA_SENDERS).ok().flatten().unwrap_or_default();
+    let donations = parsers::DONATION_SENDER.to_owned();
+    if !extra.contains(&donations) && donation_receipts::any(db).unwrap_or(false) {
+        extra.push(donations);
+    }
     parsers::known_sender_domains().into_iter().map(str::to_owned).chain(extra).collect()
 }
 
@@ -111,6 +117,16 @@ pub struct Report {
 pub struct Progress {
     pub done: usize,
     pub total: usize,
+}
+
+/// Microsoft cambia el permiso en cada renovación y el anterior caduca: se guarda
+/// aunque la búsqueda haya fallado a medio camino.
+async fn keep_token(remote: &Remote, secrets: &Secrets, key: &str, before: &str) -> Result<(), Error> {
+    let latest = remote.refresh_token().await;
+    if latest != before {
+        secrets.set(key, &latest)?;
+    }
+    Ok(())
 }
 
 /// Sincroniza todos los buzones. El problema de uno no detiene a los demás.
@@ -136,13 +152,23 @@ async fn sync_one(
     report: &mut Report,
     progress: &UnboundedSender<Progress>,
 ) -> Result<(), Error> {
-    let core = |e: caudal_core::Error| Error::Config(e.to_string());
     let provider = Provider::parse(&mailbox.provider).ok_or_else(|| Error::Config("Buzón desconocido".into()))?;
     let secrets = Secrets::from_env();
     let key = token_key(&mailbox.provider, &mailbox.email);
     let token = secrets.get(&key)?.ok_or(Error::Reconnect { provider, code: "sin permiso guardado".into() })?;
     let remote = Remote::new(mail_app(db, &secrets, provider)?, &token);
+    let read = read_mailbox(db, mailbox, &remote, report, progress).await;
+    read.and(keep_token(&remote, &secrets, &key, &token).await)
+}
 
+async fn read_mailbox(
+    db: &Db,
+    mailbox: &Mailbox,
+    remote: &Remote,
+    report: &mut Report,
+    progress: &UnboundedSender<Progress>,
+) -> Result<(), Error> {
+    let core = |e: caudal_core::Error| Error::Config(e.to_string());
     let started = db.now();
     let senders = senders(db);
     // De los remitentes agregados después falta todo el historial, no solo lo nuevo.
@@ -161,7 +187,6 @@ async fn sync_one(
     let deps = parser_deps();
     // Se bajan varios a la vez, pero se guardan de a uno.
     let fetches = ids.into_iter().map(|id| {
-        let remote = &remote;
         let message = id[prefix.len()..].to_owned();
         async move { (id, remote.message(&message).await) }
     });
@@ -181,10 +206,10 @@ async fn sync_one(
         done += 1;
         let _ = progress.send(Progress { done, total });
     }
-    let latest = remote.refresh_token().await;
-    if latest != token {
-        secrets.set(&key, &latest)?;
+    // Con correo sin mirar no se da por leído el período: la próxima vuelve a buscar.
+    if recent.truncated || history.truncated {
+        report.truncated = true;
+        return mailboxes::looked(db, &mailbox.id).map_err(core);
     }
-    report.truncated |= recent.truncated || history.truncated;
     mailboxes::synced(db, &mailbox.id, started, &senders).map_err(core)
 }

@@ -117,6 +117,11 @@ pub fn category_names(db: &Db) -> Result<HashMap<String, String>> {
 }
 
 pub fn summary(db: &Db, filter: &movements::Filter) -> Result<Summary> {
+    // Lo no contabilizado, por definición, no suma: sumar aquí «los que sí cuentan»
+    // pondría al pie de una lista los totales de otra.
+    if filter.excluded == Some(true) {
+        return Ok(Summary::default());
+    }
     Ok(summarize(&movements::list(db, &filter.clone().counted())?, &category_names(db)?))
 }
 

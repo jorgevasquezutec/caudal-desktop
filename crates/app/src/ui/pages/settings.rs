@@ -325,7 +325,7 @@ fn Senders() -> Element {
                     value: text(),
                     error: error(),
                     placeholder: "tienda.pe, recibos@taxi.pe",
-                    hint: "Además de los bancos que Caudal ya conoce. Estos correos los interpreta tu agente.",
+                    hint: "Además de los bancos que Caudal ya conoce. Estos correos los interpreta tu agente, salvo los recibos de donación de acmsnet.org, que Caudal ya sabe leer.",
                     oninput: move |v| text.set(v),
                 }
                 div { class: "gmail__actions", Button { variant: Variant::Secondary, submit: true, "Guardar remitentes" } }

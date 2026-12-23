@@ -468,6 +468,26 @@ pub fn link_payment(db: &Db, id: &str, movement_id: &str, amount: Option<Cents>)
     })
 }
 
+/// Un ingreso que deja de contar tampoco paga una deuda: se desvincula y lo que
+/// cubría vuelve a quedar por cobrar.
+pub(super) fn movement_excluded(db: &Db, movement_id: &str) -> Result<()> {
+    let owed: Option<Option<String>> = db
+        .conn
+        .query_row(
+            "select v.rhe_receipt_id from receivable_payments p join receivables v on v.id = p.receivable_id where p.movement_id = ?1",
+            [movement_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(receipt) = owed else { return Ok(()) };
+    db.conn.execute("delete from receivable_payments where movement_id = ?1", [movement_id])?;
+    db.conn.execute(
+        "update rhe_receipts set movement_id = null, updated_at = ?1 where id = ?2 and movement_id = ?3",
+        params![db.now_iso(), receipt, movement_id],
+    )?;
+    Ok(())
+}
+
 /// Corregir el monto de un ingreso corrige también el cobro que representa. Si
 /// solo una parte se aplicaba a este por cobrar, esa parte se conserva.
 pub(super) fn movement_amount_changed(db: &Db, movement_id: &str, old: Cents, new: Cents) -> Result<()> {
@@ -945,5 +965,22 @@ mod tests {
         assert_eq!(change(300_000), Cents(200_000), "no se cobra más de lo que se debía");
         // Si solo se aplicaba una parte, esa parte se queda mientras alcance.
         assert_eq!((change(250_000), change(120_000)), (Cents(200_000), Cents(120_000)));
+    }
+
+    #[test]
+    fn un_cobro_que_deja_de_contar_devuelve_la_deuda() {
+        let db = db();
+        let v = create(&db, &input()).unwrap();
+        let v = add_payment(&db, &v.id, Cents(150_000), d("2026-10-30"), None).unwrap();
+        assert_eq!(v.paid, Cents(150_000));
+        let id = movements::list(&db, &Default::default()).unwrap()[0].id.clone();
+        // Cobrado, no puede volverse un gasto: antes hay que soltarlo.
+        let spent = Patch { kind: Some(crate::models::MovementKind::Expense), ..Default::default() };
+        assert!(movements::update(&db, &id, spent.clone()).is_err());
+        movements::update(&db, &id, Patch { excluded: Some(true), ..Default::default() }).unwrap();
+        let v = get(&db, &v.id).unwrap();
+        assert_eq!(v.paid, Cents::ZERO);
+        assert!(!is_payment(&db, &id).unwrap());
+        movements::update(&db, &id, spent).unwrap();
     }
 }

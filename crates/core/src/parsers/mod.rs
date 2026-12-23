@@ -71,6 +71,14 @@ pub struct ParsedMovement {
     pub provider: String,
 }
 
+/// Los consumos de un estado de tarjeta.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CardContent {
+    pub movements: Vec<ParsedMovement>,
+    /// Lo que trae y no se pudo leer: hay que decírselo a la persona.
+    pub notice: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReceiptLine {
@@ -142,7 +150,8 @@ pub trait ParserDeps {
 /// Qué se entendió de un correo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    Movements { matched_by: String, movements: Vec<ParsedMovement> },
+    /// `notice`: lo que el documento trae y no se pudo leer.
+    Movements { matched_by: String, movements: Vec<ParsedMovement>, notice: Option<String> },
     Receipt { matched_by: String, receipt: ParsedReceipt },
     /// Reconocido y deliberadamente no es un movimiento (compra rechazada, aviso de seguridad).
     Ignored { matched_by: String },
@@ -212,14 +221,16 @@ pub fn interpret_email(email: &RawEmail, ignore: &[UserIgnoreRule], deps: &dyn P
         let matched_by = parser.name.into();
         // Verificar una tarjeta genera un "consumo" de S/ 0.00: no mueve dinero.
         return if movement.amount.is_positive() {
-            Outcome::Movements { matched_by, movements: vec![movement] }
+            Outcome::Movements { matched_by, movements: vec![movement], notice: None }
         } else {
             Outcome::Ignored { matched_by }
         };
     }
     if let Some(statement) = card_statements::CARD_STATEMENTS.iter().find(|s| s.matches(email)) {
         return match statement.read(email, deps) {
-            Ok(movements) => Outcome::Movements { matched_by: statement.name.into(), movements },
+            Ok(card) => {
+                Outcome::Movements { matched_by: statement.name.into(), movements: card.movements, notice: card.notice }
+            }
             Err(reason) => failed(statement.name, reason),
         };
     }
@@ -234,13 +245,16 @@ pub fn is_card_statement(matched_by: &str) -> bool {
     card_statements::CARD_STATEMENTS.iter().any(|s| s.name == matched_by)
 }
 
+/// Los recibos de donación que Caudal sabe leer. No interesan a todos: solo se
+/// buscan si la persona agrega este remitente o ya tiene recibos guardados.
+pub const DONATION_SENDER: &str = receipts::DOMAIN;
+
 /// Dominios que vale la pena buscar en el buzón, sin repetir y en orden alfabético.
 pub fn known_sender_domains() -> Vec<&'static str> {
     let mut domains: Vec<_> = EMAIL_PARSERS
         .iter()
         .map(|p| p.domain)
         .chain(card_statements::CARD_STATEMENTS.iter().map(|s| s.domain))
-        .chain([receipts::DOMAIN])
         .collect();
     domains.sort_unstable();
     domains.dedup();
@@ -306,7 +320,7 @@ mod tests {
     fn todo_parser_registrado_es_alcanzable_desde_el_buzon() {
         let (gmail, graph) = (gmail_query(), graph_search());
         let statements = card_statements::CARD_STATEMENTS.iter().map(|s| s.domain);
-        for domain in EMAIL_PARSERS.iter().map(|p| p.domain).chain(statements).chain([receipts::DOMAIN]) {
+        for domain in EMAIL_PARSERS.iter().map(|p| p.domain).chain(statements) {
             assert!(known_sender_domains().contains(&domain), "{domain}");
             assert!(gmail.contains(&format!("from:{domain}")) && graph.contains(&format!("from:{domain}")));
         }

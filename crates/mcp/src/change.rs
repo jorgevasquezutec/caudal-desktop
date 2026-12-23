@@ -79,7 +79,14 @@ fn to_decide(db: &Db) -> Result<Value> {
         .iter()
         .map(|d| json!({"id": d.id, "client": d.client_name, "description": d.description, "gross": d.gross_amount}))
         .collect();
+    let old = rhe::unsettled(db)?;
+    let old_receipts: Vec<_> = old
+        .iter()
+        .take(MAX_LISTED)
+        .map(|r| json!({"id": r.id, "number": r.serie_numero, "client": r.client_name, "issuedOn": r.issued_on, "net": r.net_amount, "currency": r.currency}))
+        .collect();
     Ok(json!({
+        "oldReceipts": {"total": old.len(), "list": old_receipts},
         "proposals": {"total": waiting.len(), "list": list},
         "receiptsToIssue": receipts,
         "rules": rules,
@@ -140,7 +147,7 @@ macro_rules! change_tools {
 
             #[tool(
                 name = "pendientes_y_ajustes",
-                description = "Lo que espera una decisión y lo configurado: propuestas por aprobar, recibos por honorarios por emitir, reglas, nombres propios en los bancos y a qué banco propio llega cada transferencia.",
+                description = "Lo que espera una decisión y lo configurado: propuestas por aprobar, recibos por honorarios por emitir y los antiguos que no se sabe si se cobraron, reglas, nombres propios en los bancos y a qué banco propio llega cada transferencia.",
                 annotations(title = "Pendientes y ajustes", read_only_hint = true, open_world_hint = false)
             )]
             fn to_decide(&self) -> CallToolResult {
@@ -154,7 +161,7 @@ change_tools! {
     create_movement(CreateMovement) => CreateMovement, "registrar_movimiento", "Registrar un movimiento", false,
         "Registra un gasto o un ingreso. Si le pagaron algo que le debían, usa por_cobrar_cambiar con registrar_cobro.";
     edit_movements(EditMovements) => EditMovements, "editar_movimientos", "Editar movimientos", false,
-        "Cambia uno o varios movimientos: monto, fecha, comercio, nota, banco, categoría, etiquetas, si cuenta en los totales y si está revisado. Manda solo lo que cambia.";
+        "Cambia uno o varios movimientos: monto, moneda, tipo (gasto o ingreso), fecha, comercio, nota, banco, categoría, etiquetas, si cuenta en los totales y si está revisado. Manda solo lo que cambia.";
     delete_movements(DeleteMovements) => DeleteMovements, "eliminar_movimientos", "Eliminar movimientos", true,
         "Elimina uno o varios movimientos por su id, que da buscar_movimientos. Si solo no debe contar en los totales, usa editar_movimientos con excluded.";
     change_inbox(ChangeInbox) => Inbox, "revisar_bandeja", "Revisar lo pendiente", false,
@@ -172,8 +179,8 @@ change_tools! {
         "Crea, edita o elimina un apartado (parte de cada ingreso que se reserva), o marca un mes como ya apartado.";
     change_tax(ChangeTax) => Tax, "impuesto_cambiar", "Cambiar impuestos", false,
         "Pagos a cuenta de renta, RUC, suspensión de retenciones, valor de la UIT y qué comercios son deducibles.";
-    change_receipt(ChangeReceipt) => Receipt, "recibo_cambiar", "Cambiar recibos por emitir", false,
-        "Recibos por honorarios por emitir: crear uno, anotar el número con que se emitió o descartarlo. No emite en SUNAT.";
+    change_receipt(ChangeReceipt) => Receipt, "recibo_cambiar", "Cambiar recibos por honorarios", false,
+        "Recibos por honorarios: crear uno por emitir, anotar el número con que se emitió o descartarlo, y decir si los antiguos ya se cobraron. No emite en SUNAT.";
     change_person(ChangePerson) => Person, "persona_cambiar", "Juntar o separar personas", false,
         "Junta dos nombres que son la misma persona, o los separa.";
     change_own_accounts(ChangeOwnAccounts) => OwnAccounts, "cuentas_propias_cambiar", "Cambiar cuentas propias", false,

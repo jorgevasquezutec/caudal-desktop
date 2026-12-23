@@ -4,6 +4,7 @@ use crate::models::MovementKind::Expense;
 use crate::money::{Cents, Percent};
 use crate::services::movements::{self, Filter, NewMovement};
 use crate::services::{allocations, categories, documents, names, proposals, receivables, recurring, rhe, rules, tags, taxes};
+use crate::services::rhe_table::tests::{pasted, row};
 use serde_json::{json, Value};
 
 fn db() -> Db {
@@ -121,6 +122,10 @@ fn cada_operacion_se_ensaya_se_hace_y_se_deshace_sin_dejar_rastro() {
     assert_eq!(e.title, "Cambiar S/ 20.00 · Taxi Nube · 15 jul 2026");
     assert!(e.lines.contains(&"Monto: S/ 20.00 → S/ 30.00".to_owned()), "{e:?}");
     t("edit_movements", json!({"ids": [taxi, paid], "excluded": true, "addTags": ["Viaje"], "reviewed": false}));
+    let e = t("edit_movements", json!({"ids": [paid], "excluded": true}));
+    assert!(e.warning.unwrap().contains("volverá a figurar como pendiente"));
+    let e = t("edit_movements", json!({"ids": [taxi], "kind": "income", "currency": "USD", "fxRate": 3.8}));
+    assert!(e.lines.contains(&"Tipo: gasto → ingreso".to_owned()), "{e:?}");
     let e = t("delete_movements", json!({"ids": [taxi, paid]}));
     assert!(e.careful && e.warning.unwrap().contains("por cobrar"));
     t("inbox", json!({"action": "aprobar_propuestas"}));
@@ -171,6 +176,26 @@ fn cada_operacion_se_ensaya_se_hace_y_se_deshace_sin_dejar_rastro() {
     t("receipt", json!({"action": "descartar", "which": "talleres"}));
     t("person", json!({"action": "juntar", "name": "Juan Pérez", "other": "Talleres Norte"}));
     t("own_accounts", json!({"ownNames": ["Ana María Pérez"], "destinations": [{"from": "BCP", "to": "Interbank"}]}));
+}
+
+#[test]
+fn dice_que_paso_con_los_recibos_antiguos() {
+    let db = db();
+    let old = |n: &str, day: &str| row(&[(0, day), (2, n), (10, "900.00"), (11, "0.00"), (16, "900.00")]);
+    rhe::import(&db, &pasted(&[old("E001-1", "10/02/2026"), old("E001-2", "10/03/2026")])).unwrap();
+    for (action, title) in [
+        ("antiguos_pagados", "Registrar como cobrados 2 recibos antiguos"),
+        ("antiguos_por_cobrar", "Pasar a Por cobrar 2 recibos antiguos"),
+        ("antiguos_omitir", "No registrar 2 recibos antiguos"),
+    ] {
+        let e = round_trip(&db, "receipt", json!({"action": action}));
+        assert_eq!((e.title.as_str(), e.lines.len()), (title, 2));
+    }
+    // «Todos» son los que había al pedirlo.
+    propose(&db, "t", change("receipt", json!({"action": "antiguos_omitir"}))).unwrap();
+    rhe::import(&db, &pasted(&[old("E001-3", "10/04/2026")])).unwrap();
+    confirm(&db, "t").unwrap();
+    assert_eq!(rhe::unsettled(&db).unwrap().len(), 1);
 }
 
 #[test]

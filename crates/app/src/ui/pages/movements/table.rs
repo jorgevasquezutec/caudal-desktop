@@ -6,7 +6,8 @@ use crate::ui::state::{use_app, App};
 use caudal_core::dates::{lima_date, relative_date};
 use caudal_core::models::{Category, ExclusionReason, Movement, MovementKind};
 use caudal_core::money::{format_money, Cents, Currency};
-use caudal_core::services::movements::Bulk;
+use caudal_core::services::movements::{self, Bulk};
+use caudal_core::services::{attachments, changes};
 use caudal_core::services::tags::TagUsage;
 use chrono::NaiveDate;
 use dioxus::prelude::*;
@@ -387,10 +388,36 @@ pub fn BulkBar(picked: Vec<Movement>, categories: Vec<Category>, tags: Vec<TagUs
             oncancel.call(());
         }
     });
+    // Solo se puede quitar una etiqueta que alguno tenga.
+    let mut worn: Vec<(String, String)> = vec![];
+    for t in picked.iter().flat_map(|m| &m.tags) {
+        if !worn.iter().any(|(id, _)| *id == t.id) {
+            worn.push((t.id.clone(), t.name.clone()));
+        }
+    }
+    let doomed: Vec<String> = picked.iter().map(|m| m.id.clone()).collect();
+    let delete = move |_| {
+        let ids = doomed.clone();
+        let title = if n == 1 { "¿Eliminar 1 movimiento?".to_owned() } else { format!("¿Eliminar {n} movimientos?") };
+        app.ask(&title, "Podrás deshacerlo justo después. Si solo no quieres que sumen, usa «No contabilizar».".to_owned(), "Eliminar", move || {
+            let deleted = app.write(|db| {
+                let (_, undo) = changes::undoable(db, || ids.iter().try_for_each(|id| movements::delete(db, id)))?;
+                attachments::sweep(db, &app.data_dir())?;
+                Ok(undo)
+            });
+            let Some(undo) = deleted else { return };
+            oncancel.call(());
+            let text = if n == 1 { "Movimiento eliminado".to_owned() } else { format!("{n} movimientos eliminados") };
+            app.notify_action(text, "Deshacer", move || {
+                app.write(|db| undo.apply(db));
+            });
+        });
+    };
     let count = if n == 1 { "1 seleccionado".to_owned() } else { format!("{n} seleccionados") };
     let done = if n == 1 { "1 movimiento actualizado".to_owned() } else { format!("{n} movimientos actualizados") };
     let send = move |change: Bulk| run.call((change, done.clone()));
-    let (by_category, by_tag, exclude, include, review) = (send.clone(), send.clone(), send.clone(), send.clone(), send);
+    let (by_category, by_tag, untag, exclude, include, review) =
+        (send.clone(), send.clone(), send.clone(), send.clone(), send.clone(), send);
     rsx! {
         div { class: "bulk-bar__bar", role: "region", aria_label: "Acciones sobre la selección",
             span { class: "bulk-bar__count", "{count}" }
@@ -424,9 +451,24 @@ pub fn BulkBar(picked: Vec<Movement>, categories: Vec<Category>, tags: Vec<TagUs
                         }
                     }
                 }
+                if !worn.is_empty() {
+                    span { class: "popover__anchor",
+                        Button { variant: Variant::Secondary, onclick: move |_| open.set(Some("quitar")), "Quitar etiqueta" }
+                        if open() == Some("quitar") {
+                            Popover { above: true, align_end: true, label: "Etiqueta que se quita de los seleccionados", onclose: move |_| open.set(None),
+                                ChoiceList {
+                                    label: "Quitar etiqueta",
+                                    options: worn.iter().map(|(id, name)| Choice::new(id, format!("#{name}"))).collect::<Vec<_>>(),
+                                    onpick: move |id: Option<String>| untag(Bulk { remove_tag_ids: id.into_iter().collect(), ..Default::default() }),
+                                }
+                            }
+                        }
+                    }
+                }
                 Button { variant: Variant::Secondary, onclick: move |_| exclude(Bulk { excluded: Some(true), ..Default::default() }), "No contabilizar" }
                 Button { variant: Variant::Secondary, onclick: move |_| include(Bulk { excluded: Some(false), ..Default::default() }), "Contabilizar" }
                 Button { variant: Variant::Secondary, onclick: move |_| review(Bulk { reviewed: Some(true), ..Default::default() }), "Marcar revisado" }
+                Button { variant: Variant::DangerLink, onclick: delete, "Eliminar" }
                 button { r#type: "button", class: "bulk-bar__cancel", onclick: move |_| oncancel.call(()), "Cancelar" }
             }
         }

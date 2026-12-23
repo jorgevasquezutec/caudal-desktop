@@ -16,13 +16,52 @@ const SHOWN: usize = 30;
 pub fn Waiting() -> Element {
     let app = use_app();
     let work = use_work();
-    let mut reading = use_signal(|| None::<String>);
-    let mut hiding = use_signal(|| None::<Document>);
     let waiting = app.read(|db| documents::count(db, DocumentStatus::NeedsAgent))?;
     let failed = app.read(|db| documents::list(db, Some(DocumentStatus::Failed), SHOWN))?;
     let pending = app.read(|db| documents::list(db, Some(DocumentStatus::NeedsAgent), SHOWN))?;
     let loose = app.read(uncategorized)?;
+    let incomplete = app.read(documents::incomplete)?;
     let running = work.errand.read().clone();
+    rsx! {
+        if !incomplete.is_empty() {
+            Incomplete { documents: incomplete }
+        }
+        ForAgent { waiting, failed, pending, loose, running }
+    }
+}
+
+/// Lo que se leyó a medias: se registró lo que se pudo y falta algo.
+#[component]
+fn Incomplete(documents: Vec<Document>) -> Element {
+    let app = use_app();
+    rsx! {
+        Card { title: "Se leyó a medias",
+            ul { class: "inbox__list", aria_label: "Documentos incompletos",
+                for d in documents {
+                    li { key: "{d.id}", class: "inbox__row",
+                        div { class: "inbox__main",
+                            span { class: "inbox__title", {d.title()} }
+                            span { class: "gmail__connection-error", {d.error.clone().unwrap_or_default()} }
+                            Button {
+                                variant: Variant::Link,
+                                label: "Ya lo completé: {d.title()}",
+                                onclick: move |_| { app.write(|db| documents::completed(db, &d.id)); },
+                                "Ya lo completé"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn ForAgent(waiting: i64, failed: Vec<Document>, pending: Vec<Document>, loose: usize, running: Option<(Errand, String)>) -> Element {
+    let app = use_app();
+    let work = use_work();
+    let mut reading = use_signal(|| None::<String>);
+    let mut hiding = use_signal(|| None::<Document>);
     if waiting == 0 && failed.is_empty() && loose == 0 && running.is_none() {
         return rsx! {};
     }

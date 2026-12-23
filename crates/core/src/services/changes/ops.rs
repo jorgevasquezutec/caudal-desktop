@@ -93,6 +93,10 @@ args!(EditMovements {
     pub reviewed: Option<bool>,
     /// Soles por dólar. Solo con un movimiento en dólares.
     pub fx_rate: Option<FxRate>,
+    /// Si se registró con el tipo equivocado. Solo con un movimiento.
+    pub kind: Option<MovementKind>,
+    /// Si se registró en la moneda equivocada. Solo con un movimiento.
+    pub currency: Option<Currency>,
 });
 
 args!(DeleteMovements {
@@ -257,10 +261,15 @@ args!(ChangeTax {
     pub concept: Option<DeductionConcept>,
 });
 
-actions!(ReceiptAction { Crear, MarcarEmitido, Descartar });
+actions!(ReceiptAction { Crear, MarcarEmitido, Descartar, AntiguosPagados, AntiguosPorCobrar, AntiguosOmitir });
 args!(ChangeReceipt {
     /// Recibos por honorarios por emitir. Caudal no emite en SUNAT: crear deja el recordatorio y registra el dinero.
+    /// antiguos_*: qué pasó con los recibos ya emitidos hace tiempo y sin ingreso (ver oldReceipts en
+    /// pendientes_y_ajustes): se los pagaron, todavía se los deben, o no quiere registrarlos.
     pub action: ReceiptAction,
+    /// Con antiguos_*: ids de los recibos. Sin ellos, todos los que esperan respuesta.
+    #[serde(default)]
+    pub ids: Vec<String>,
     /// Cuál, si ya existe: el cliente, la descripción o el id.
     pub which: Option<String>,
     pub client_name: Option<String>,
@@ -283,6 +292,12 @@ args!(ChangeReceipt {
     /// Con marcar_emitido: el número que dio SUNAT, como E001-22.
     pub number: Option<String>,
 });
+
+impl ReceiptAction {
+    fn is_about_old(self) -> bool {
+        matches!(self, Self::AntiguosPagados | Self::AntiguosPorCobrar | Self::AntiguosOmitir)
+    }
+}
 
 actions!(PersonAction { Juntar, Separar });
 args!(ChangePerson {
@@ -337,6 +352,9 @@ impl Change {
             Self::CreateMovement(a) => drop(a.date.get_or_insert(today)),
             Self::Receivable(a) if a.action == ReceivableAction::RegistrarCobro => drop(a.date.get_or_insert(today)),
             Self::Receipt(a) if a.action == ReceiptAction::Crear => drop(a.date.get_or_insert(today)),
+            Self::Receipt(a) if a.ids.is_empty() && a.action.is_about_old() => {
+                a.ids = rhe::unsettled(db)?.into_iter().map(|r| r.id).collect();
+            }
             Self::Tax(a) if a.action == TaxAction::MarcarPagado => drop(a.date.get_or_insert(today)),
             _ => {}
         }
@@ -450,6 +468,7 @@ fn facts(db: &Db, m: &Movement) -> Result<Vec<(&'static str, String)>> {
         ("Cuenta en los totales", yes(!m.excluded)),
         ("Revisado", yes(m.reviewed)),
         ("Tipo de cambio", m.fx_rate.map_or_else(|| "—".into(), FxRate::short)),
+        ("Tipo", kind_name(m.kind).to_owned()),
     ])
 }
 
@@ -490,7 +509,7 @@ fn create_movement(db: &Db, a: &CreateMovement) -> Result<Effect> {
     })?;
     let shown = facts(db, &m)?;
     let lines = shown.into_iter().skip(1).filter(|(name, value)| {
-        value != "—" && !matches!(*name, "Cuenta en los totales" | "Revisado")
+        value != "—" && !matches!(*name, "Cuenta en los totales" | "Revisado" | "Tipo")
     });
     Ok(Effect {
         warning: similar.first().map(|s| format!("Se parece a uno que ya tienes: {}", heading(s))),
@@ -503,8 +522,9 @@ fn create_movement(db: &Db, a: &CreateMovement) -> Result<Effect> {
 
 fn edit_movements(db: &Db, a: &EditMovements) -> Result<Effect> {
     let before = find_all(db, &a.ids)?;
-    if before.len() > 1 && (a.amount.is_some() || a.date.is_some() || a.fx_rate.is_some()) {
-        return Err(Error::invalid("El monto, la fecha y el tipo de cambio se cambian de uno en uno"));
+    let one_only = a.amount.is_some() || a.date.is_some() || a.fx_rate.is_some() || a.kind.is_some() || a.currency.is_some();
+    if before.len() > 1 && one_only {
+        return Err(Error::invalid("El monto, la fecha, el tipo, la moneda y el tipo de cambio se cambian de uno en uno"));
     }
     let shown = before.iter().map(|m| facts(db, m)).collect::<Result<Vec<_>>>()?;
     let (add, remove) = (tag_ids(db, &a.add_tags)?, tag_ids(db, &a.remove_tags)?);
@@ -518,12 +538,21 @@ fn edit_movements(db: &Db, a: &EditMovements) -> Result<Effect> {
             counterparty: text(&a.counterparty),
             note: text(&a.note),
             provider: text(&a.provider),
-            category_id: a.category.as_deref().map(|c| category_or_none(db, c, Some(m.kind))).transpose()?,
-            fx_rate: a.fx_rate,
+            category_id: a.category.as_deref().map(|c| category_or_none(db, c, Some(a.kind.unwrap_or(m.kind)))).transpose()?,
+            fx_rate: a.fx_rate.map(Some),
+            kind: a.kind,
+            currency: a.currency,
             ..Default::default()
         })?;
     }
     let ids: Vec<_> = before.iter().map(|m| m.id.clone()).collect();
+    let mut frees_debt = false;
+    if a.excluded == Some(true) {
+        for m in before.iter().filter(|m| !m.excluded) {
+            frees_debt |= receivables::is_payment(db, &m.id)?;
+        }
+    }
+    let warning = frees_debt.then(|| "Uno es el cobro de un por cobrar: volverá a figurar como pendiente.".to_owned());
     let rest = Bulk { add_tag_ids: add, remove_tag_ids: remove, excluded: a.excluded, reviewed: a.reviewed, ..Default::default() };
     movements::bulk(db, &ids, &rest)?;
 
@@ -536,14 +565,14 @@ fn edit_movements(db: &Db, a: &EditMovements) -> Result<Effect> {
     }
     match changed.as_slice() {
         [] => Err(Error::invalid("Eso ya está así: no hay nada que cambiar")),
-        [(m, lines)] => Ok(Effect::new(format!("Cambiar {}", heading(m)), lines.clone())),
+        [(m, lines)] => Ok(Effect { warning, ..Effect::new(format!("Cambiar {}", heading(m)), lines.clone()) }),
         many => {
             let mut lines: Vec<_> =
                 many.iter().take(MAX_LINES).map(|(m, l)| format!("{}: {}", heading(m), l.join("; "))).collect();
             if many.len() > MAX_LINES {
                 lines.push(format!("y {} más", many.len() - MAX_LINES));
             }
-            Ok(Effect { careful: many.len() >= MANY, ..Effect::new(format!("Cambiar {}", moves(many.len())), lines) })
+            Ok(Effect { careful: many.len() >= MANY, warning, ..Effect::new(format!("Cambiar {}", moves(many.len())), lines) })
         }
     }
 }
@@ -1234,6 +1263,33 @@ fn receipt(db: &Db, a: &ChangeReceipt) -> Result<Effect> {
         lines.push("El recibo se emite en SUNAT, no aquí".into());
         let title = format!("Recibo por emitir a {} por {}", d.client_name, format_money(Currency::Pen, d.gross_amount));
         return Ok(Effect::new(title, lines));
+    }
+    let settle = match a.action {
+        ReceiptAction::AntiguosPagados => Some((rhe::Settle::Paid, "Registrar como cobrados")),
+        ReceiptAction::AntiguosPorCobrar => Some((rhe::Settle::Owed, "Pasar a Por cobrar")),
+        ReceiptAction::AntiguosOmitir => Some((rhe::Settle::LeaveOut, "No registrar")),
+        _ => None,
+    };
+    if let Some((how, title)) = settle {
+        let mut old = rhe::unsettled(db)?;
+        if !a.ids.is_empty() {
+            old.retain(|r| a.ids.contains(&r.id));
+        }
+        if old.is_empty() {
+            return Err(Error::invalid("No hay recibos antiguos que esperen respuesta"));
+        }
+        let ids: Vec<_> = old.iter().map(|r| r.id.clone()).collect();
+        let done = rhe::settle_old(db, &ids, how)?;
+        let line = |r: &rhe::Receipt| {
+            let client = r.client_name.as_deref().unwrap_or("Sin nombre");
+            format!("{} · {client} · {} · {}", r.serie_numero, format_money(r.currency, r.net_amount), short_date(r.issued_on))
+        };
+        let mut lines: Vec<_> = old.iter().take(MAX_LINES).map(line).collect();
+        if old.len() > MAX_LINES {
+            lines.push(format!("y {} más", old.len() - MAX_LINES));
+        }
+        let title = format!("{title} {}", count(done, "recibo antiguo", "recibos antiguos"));
+        return Ok(Effect { careful: done >= MANY, ..Effect::new(title, lines) });
     }
     let pending = rhe::drafts(db, Some(DraftStatus::Pending))?;
     let named: Vec<_> = pending

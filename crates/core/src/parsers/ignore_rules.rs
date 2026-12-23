@@ -6,6 +6,7 @@
 //! amplia haría desaparecer gastos sin avisar.
 
 use super::{is_from, re, RawEmail, UserIgnoreRule};
+use crate::text::fold;
 
 struct IgnoreRule {
     name: &'static str,
@@ -80,12 +81,10 @@ pub(super) fn ignored_by(email: &RawEmail, user_rules: &[UserIgnoreRule]) -> Opt
     if let Some(rule) = RULES.iter().find(|r| is_from(email, r.domain) && (r.matches)(&email.subject)) {
         return Some(rule.name.to_owned());
     }
-    let (from, subject) = (email.from.to_lowercase(), email.subject.to_lowercase());
+    // El dominio de verdad, no el nombre visible, que cualquiera escribe.
+    let subject = fold(&email.subject);
     user_rules
         .iter()
-        .find(|r| {
-            from.contains(&r.from_domain.trim().to_lowercase())
-                && subject.contains(&r.subject_contains.trim().to_lowercase())
-        })
+        .find(|r| is_from(email, &r.from_domain.trim().to_lowercase()) && subject.contains(&fold(r.subject_contains.trim())))
         .map(|r| r.name.clone())
 }
