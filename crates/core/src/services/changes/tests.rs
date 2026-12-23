@@ -216,6 +216,40 @@ fn lo_que_sigue_pendiente_pasa_a_la_respuesta_siguiente() {
 }
 
 #[test]
+fn corrige_uno_que_sigue_por_confirmar() {
+    let db = db();
+    let fields = |v: Value| v.as_object().unwrap().clone();
+    let first = propose(&db, "t", change("create_movement", json!({"kind": "expense", "amount": 25, "counterparty": "Taxi"}))).unwrap();
+    assert_eq!(first.args(), json!({"kind": "expense", "amount": "25.00", "counterparty": "Taxi", "date": "2026-07-15"}));
+    let fixed = amend(&db, "t", None, fields(json!({"amount": 32, "date": "2026-07-14"}))).unwrap();
+    assert_eq!((fixed.id, fixed.effect.title.as_str()), (first.id.clone(), "Registrar gasto de S/ 32.00"));
+    assert!(fixed.effect.lines.contains(&"Comercio o persona: Taxi".to_owned()), "{:?}", fixed.effect.lines);
+    // Un dato que no existe, o que no vale, no cambia nada.
+    assert!(amend(&db, "t", None, fields(json!({"monto": 1}))).is_err());
+    assert!(amend(&db, "t", None, fields(json!({"amount": -1}))).is_err());
+    propose(&db, "t", change("tag", json!({"action": "crear", "name": "Viaje"}))).unwrap();
+    assert!(amend(&db, "t", None, fields(json!({"amount": 1}))).is_err(), "no se sabe cuál");
+    amend(&db, "t", Some(&first.id), fields(json!({"note": "aeropuerto"}))).unwrap();
+    confirm(&db, "t").unwrap();
+    let saved = &movements::list(&db, &Filter::default()).unwrap()[0];
+    assert_eq!((saved.amount, saved.note.as_deref()), (Cents(3_200), Some("aeropuerto")));
+}
+
+#[test]
+fn avisa_si_dos_por_confirmar_parecen_el_mismo() {
+    let db = db();
+    let spend = |amount: i64, who: &str| {
+        propose(&db, "t", change("create_movement", json!({"kind": "expense", "amount": amount, "counterparty": who}))).unwrap()
+    };
+    let (first, bread, second) = (spend(25, "Taxi"), spend(5, "Pan"), spend(32, "TAXI "));
+    let list = of_turn(&db, "t").unwrap();
+    assert_eq!(twin(&list, &second).map(|e| &e.id), Some(&first.id));
+    assert!(twin(&list, &first).is_none() && twin(&list, &bread).is_none());
+    cancel(&db, "t", Some(&first.id)).unwrap();
+    assert!(twin(&of_turn(&db, "t").unwrap(), &second).is_none());
+}
+
+#[test]
 fn si_uno_falla_al_confirmar_no_se_hace_ninguno() {
     let db = db();
     let m = movements::create(&db, NewMovement::expense(Cents(1))).unwrap();

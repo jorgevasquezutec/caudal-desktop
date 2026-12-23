@@ -59,6 +59,10 @@ fn answer(request: &Value) -> String {
     } else if content.contains("taxi") {
         // Los modelos chicos rellenan con null lo que no saben.
         vec![call("registrar_movimiento", json!({"kind": "expense", "amount": 25, "counterparty": "Taxi", "note": null, "tags": null}))]
+    } else if content.contains("anúncialo") {
+        vec![text("Un café de S/ 9.00. ¿Confirmas?")]
+    } else if content.contains("No apareció ninguna tarjeta") {
+        vec![call("registrar_movimiento", json!({"kind": "expense", "amount": 9, "counterparty": "Café"}))]
     } else if content.contains("cuántas preguntas") {
         vec![text(&format!("Van {questions} preguntas"))]
     } else {

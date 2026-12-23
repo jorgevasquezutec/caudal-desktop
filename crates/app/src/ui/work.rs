@@ -106,7 +106,8 @@ fn step(tool: &str) -> &'static str {
         "recurrentes" => "Revisando recurrentes…",
         "categorias_y_etiquetas" => "Consultando categorías…",
         "pendientes_y_ajustes" => "Viendo qué falta decidir…",
-        "registrar_movimiento" | "editar_movimientos" | "eliminar_movimientos" | "revisar_bandeja" | "quitar_pendientes" => {
+        "registrar_movimiento" | "editar_movimientos" | "eliminar_movimientos" | "revisar_bandeja" | "corregir_pendiente"
+        | "quitar_pendientes" => {
             "Preparando el cambio…"
         }
         t if t.ends_with("_cambiar") => "Preparando el cambio…",

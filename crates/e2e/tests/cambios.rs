@@ -66,6 +66,12 @@ fn una_correccion_reemplaza_lo_que_estaba_por_confirmar() {
     app.click("Confirmar").see("Hecho");
     let saved = find(&app.db(), "taxi del parque");
     assert_eq!((saved.len(), saved[0].amount), (1, Cents(3_000)));
+
+    // Si el agente olvida retirar lo anterior, la tarjeta lo advierte.
+    say(&mut app, "Gasté 25 soles en taxi").see("Registrar gasto de S/ 25.00").see("Por confirmar");
+    say(&mut app, "mejor 28 soles").see("Se parece a otro de esta lista: Registrar gasto de S/ 25.00");
+    app.click("Quitar: Registrar gasto de S/ 25.00").dont_see("Se parece a otro").click("Confirmar");
+    app.until("queda solo el corregido", |db| find(db, "taxi del parque").len() == 2);
 }
 
 #[test]
@@ -136,6 +142,10 @@ fn un_modelo_de_la_computadora_tambien_pide_cambios() {
     say(&mut app, "¿cuántas preguntas van?").see("Van 2 preguntas");
     app.click("Nueva conversación");
     say(&mut app, "¿cuántas preguntas van?").see("Van 1 preguntas");
+
+    // Si anuncia un cambio sin pedirlo, Caudal se lo hace notar y la tarjeta aparece igual.
+    say(&mut app, "anúncialo nomás").see("¿Confirmas?").see("Registrar gasto de S/ 9.00").dont_see("Anoté: Registrar gasto de S/ 9.00");
+    app.click("Cancelar");
 
     let first = &ollama.asked()[0];
     assert_eq!((first["model"].as_str(), first["think"].as_bool()), (Some("casero:4b"), Some(false)));

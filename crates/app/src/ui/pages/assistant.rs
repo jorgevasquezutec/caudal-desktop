@@ -226,6 +226,12 @@ fn Changes(turn: String, work: Work) -> Element {
     let waiting = list.iter().filter(|e| e.status == ChangeStatus::Pending).count();
     let careful = list.iter().any(|e| e.effect.careful);
     let (confirm, cancel, undo) = (turn.clone(), turn.clone(), turn.clone());
+    for i in 0..list.len() {
+        if let Some(title) = changes::twin(&list, &list[i]).map(|t| t.effect.title.clone()) {
+            let text = format!("Se parece a otro de esta lista: {title}. Si es una corrección, quita el que sobra.");
+            list[i].effect.warning.get_or_insert(text);
+        }
+    }
     rsx! {
         section { class: cx(&[("changes__card", true), ("changes__card-pending", pending)]), aria_label: "{state}",
             p { class: "changes__state", role: "status", "{state}" }
@@ -272,7 +278,7 @@ fn Change(entry: Entry, turn: String, work: Work, can_remove: bool) -> Element {
             for line in effect.lines {
                 p { class: "changes__line", "{line}" }
             }
-            if let Some(warning) = effect.warning {
+            if let Some(warning) = effect.warning.filter(|_| entry.status == ChangeStatus::Pending) {
                 p { class: "changes__warning", "{warning}" }
             }
         }

@@ -126,9 +126,11 @@ fn change(caudal: &mut Caudal, prompt: &str) -> bool {
         spend(caudal, amount.expect("monto"), "Taxi del parque");
         answer("Un gasto de taxi, de hoy.");
     } else if question.contains("fueron") {
-        // Corrige: retira lo anterior y pide lo correcto.
-        let old = note.split("pendingId ").nth(1).and_then(|t| t.split(')').next()).expect("lo pendiente viene en la nota");
-        caudal.tool("quitar_pendientes", json!({"ids": [old]}));
+        let old = note.split("pendingId ").nth(1).and_then(|t| t.split(',').next()).expect("lo pendiente viene en la nota");
+        caudal.tool("corregir_pendiente", json!({"pendingId": old, "fields": {"amount": amount}}));
+        answer("Corregido.");
+    } else if question.contains("mejor") {
+        // Pide lo correcto y olvida retirar lo anterior.
         spend(caudal, amount.expect("monto"), "Taxi del parque");
         answer("Corregido.");
     } else if question.contains("la farmacia") {

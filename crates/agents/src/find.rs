@@ -20,13 +20,26 @@ pub struct Model {
     pub name: String,
     /// Bytes: casi lo mismo ocupa en memoria al usarlo.
     pub size: u64,
+    /// La memoria de la computadora, más la de su tarjeta gráfica si tiene una aparte.
+    pub room: u64,
 }
 
 impl Model {
     /// Si ocuparía más de la mitad de la memoria, que además usan los otros programas.
-    pub fn is_heavy(&self, memory: u64) -> bool {
-        self.size + self.size / 3 > memory / 2
+    pub fn is_heavy(&self) -> bool {
+        self.room > 0 && self.size + self.size / 3 > self.room / 2
     }
+}
+
+/// Memoria donde puede ir un modelo. Una tarjeta NVIDIA trae la suya; en una Mac es la misma.
+pub(crate) async fn room() -> u64 {
+    let mut ask = command(Path::new("nvidia-smi"));
+    ask.args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"]).kill_on_drop(true);
+    let output = tokio::time::timeout(Duration::from_secs(5), ask.output()).await;
+    let graphics: u64 = output.ok().and_then(std::result::Result::ok).map_or(0, |o| {
+        String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| l.trim().parse::<u64>().ok()).sum::<u64>() << 20
+    });
+    memory().map_or(0, |m| m + graphics)
 }
 
 /// Memoria de la computadora, en bytes.
@@ -60,14 +73,14 @@ impl Installed {
     }
     /// Un aviso si usar este modelo puede dejar a la computadora sin memoria.
     pub fn warning(&self) -> Option<String> {
-        let (model, memory) = (self.model.as_ref()?, memory()?);
+        let model = self.model.as_ref()?;
         let gigas = |bytes: u64| (bytes as f64 / 1e9).round();
-        (ollama::is_here() && model.is_heavy(memory)).then(|| {
+        (ollama::is_here() && model.is_heavy()).then(|| {
             format!(
                 "{} ocupa {} GB y tu computadora tiene {} GB de memoria para todo: puede ponerse muy lenta. Uno más chico irá mejor.",
                 model.name,
                 gigas(model.size),
-                gigas(memory),
+                gigas(model.room),
             )
         })
     }
@@ -245,9 +258,10 @@ mod tests {
     #[test]
     fn avisa_cuando_un_modelo_no_cabe_comodo() {
         let gb = 1_000_000_000;
-        let model = |size| Model { name: "x".into(), size };
-        assert!(model(9 * gb).is_heavy(18 * gb), "el caso que dejó a una Mac sin memoria");
-        assert!(!model(6 * gb).is_heavy(18 * gb) && model(6 * gb).is_heavy(8 * gb));
+        let model = |size: u64, room: u64| Model { name: "x".into(), size: size * gb, room: room * gb };
+        assert!(model(9, 18).is_heavy(), "el caso que dejó a una Mac sin memoria");
+        assert!(!model(6, 18).is_heavy() && model(6, 8).is_heavy());
+        assert!(!model(6, 0).is_heavy(), "si no se sabe, no se asusta");
         assert!(memory().unwrap() > gb);
     }
 

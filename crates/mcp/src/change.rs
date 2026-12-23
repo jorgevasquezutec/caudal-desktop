@@ -23,6 +23,15 @@ pub struct WithdrawArgs {
     ids: Vec<String>,
 }
 
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AmendArgs {
+    /// Cuál. Se puede omitir si solo hay uno por confirmar.
+    pending_id: Option<String>,
+    /// Solo los datos que cambian, con los nombres de la herramienta con que lo pediste. Por ejemplo {"amount": 32}.
+    fields: serde_json::Map<String, Value>,
+}
+
 fn pending(e: &Entry) -> Value {
     let mut v = json!({"pendingId": e.id, "title": e.effect.title, "details": e.effect.lines, "next": NEXT});
     if let Some(warning) = &e.effect.warning {
@@ -40,7 +49,10 @@ fn withdraw(db: &Db, turn: &str, ids: &[String]) -> Result<Value> {
         changes::cancel(db, turn, Some(id))?;
     }
     let left = changes::of_turn(db, turn)?.iter().filter(|e| e.status == ChangeStatus::Pending).count();
-    Ok(json!({"withdrawn": ids.len(), "stillPending": left}))
+    Ok(json!({
+        "withdrawn": ids.len(),
+        "stillPending": left,
+    }))
 }
 
 fn to_decide(db: &Db) -> Result<Value> {
@@ -75,7 +87,17 @@ fn to_decide(db: &Db) -> Result<Value> {
 
 impl Caudal {
     fn change(&self, change: Change) -> CallToolResult {
-        self.json(|db| changes::propose(db, &self.turn, change).map(|e| pending(&e)))
+        self.json(|db| {
+            let entry = changes::propose(db, &self.turn, change)?;
+            let mut v = pending(&entry);
+            if let Some(twin) = changes::twin(&changes::of_turn(db, &self.turn)?, &entry) {
+                v["alsoPending"] = json!(format!(
+                    "También sigue por confirmar «{}» (pendingId {}). Si este lo corrige, llama ahora a quitar_pendientes con ese id: si no, se harían los dos.",
+                    twin.effect.title, twin.id
+                ));
+            }
+            Ok(v)
+        })
     }
 }
 
@@ -96,8 +118,17 @@ macro_rules! change_tools {
             )+
 
             #[tool(
+                name = "corregir_pendiente",
+                description = "Corrige un cambio que sigue por confirmar («fueron 32», «fue ayer», «con Yape»). Queda corregido en la misma tarjeta.",
+                annotations(title = "Corregir un cambio por confirmar", read_only_hint = false, destructive_hint = false, open_world_hint = false)
+            )]
+            fn amend(&self, Parameters(a): Parameters<AmendArgs>) -> CallToolResult {
+                self.json(|db| changes::amend(db, &self.turn, a.pending_id.as_deref(), a.fields).map(|e| pending(&e)))
+            }
+
+            #[tool(
                 name = "quitar_pendientes",
-                description = "Retira cambios que pediste y siguen por confirmar: si te equivocaste, o la persona corrigió algo. Después pide el correcto.",
+                description = "Retira cambios que pediste y siguen por confirmar, si la persona ya no los quiere.",
                 annotations(title = "Retirar cambios por confirmar", read_only_hint = false, destructive_hint = false, open_world_hint = false)
             )]
             fn withdraw(&self, Parameters(a): Parameters<WithdrawArgs>) -> CallToolResult {
@@ -122,7 +153,7 @@ change_tools! {
     edit_movements(EditMovements) => EditMovements, "editar_movimientos", "Editar movimientos", false,
         "Cambia uno o varios movimientos: monto, fecha, comercio, nota, banco, categoría, etiquetas, si cuenta en los totales y si está revisado. Manda solo lo que cambia.";
     delete_movements(DeleteMovements) => DeleteMovements, "eliminar_movimientos", "Eliminar movimientos", true,
-        "Elimina uno o varios movimientos. Si solo no debe contar en los totales, usa editar_movimientos con excluded.";
+        "Elimina uno o varios movimientos por su id, que da buscar_movimientos. Si solo no debe contar en los totales, usa editar_movimientos con excluded.";
     change_inbox(ChangeInbox) => Inbox, "revisar_bandeja", "Revisar lo pendiente", false,
         "Da el visto bueno a lo pendiente: lo de Por revisar, las propuestas de un agente, o los pagos de tarjeta y transferencias propias que todavía cuentan.";
     change_category(ChangeCategory) => Category, "categoria_cambiar", "Cambiar categorías", true,

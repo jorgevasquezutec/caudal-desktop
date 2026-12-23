@@ -57,7 +57,7 @@ args!(CreateMovement {
     /// Comercio o persona.
     pub counterparty: Option<String>,
     pub note: Option<String>,
-    /// Banco, tarjeta o billetera: Yape, BCP, Efectivo.
+    /// Banco, tarjeta o billetera, solo si la persona lo dijo. Si no dijo cómo pagó, omítelo.
     pub provider: Option<String>,
     /// Nombre de una categoría existente. Sin ella, la ponen las reglas.
     pub category: Option<String>,
@@ -338,6 +338,21 @@ impl Change {
             Self::Tax(a) if a.action == TaxAction::MarcarPagado => drop(a.date.get_or_insert(today)),
             _ => {}
         }
+    }
+
+    /// De qué trata lo que se agrega. Dos iguales por confirmar suelen ser una
+    /// corrección que olvidó retirar lo anterior.
+    fn subject(&self) -> Option<(String, String)> {
+        let (what, who) = match self {
+            Self::CreateMovement(a) => (format!("{:?}", a.kind), &a.counterparty),
+            Self::Receivable(a) if a.action == ReceivableAction::Crear => ("receivable".into(), &a.counterparty),
+            Self::Recurring(a) if a.action == RecurringAction::Crear => ("recurring".into(), &a.counterparty),
+            _ => return None,
+        };
+        who.as_ref().map(|w| (what, fold(w.trim())))
+    }
+    pub(super) fn resembles(&self, other: &Self) -> bool {
+        self.subject().is_some_and(|s| other.subject() == Some(s))
     }
 
     pub(super) fn apply(&self, db: &Db) -> Result<Effect> {

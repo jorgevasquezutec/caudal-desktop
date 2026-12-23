@@ -22,6 +22,14 @@ const MAX_STEPS: usize = 24;
 /// Un modelo más chico que esto no suele acertar con las herramientas.
 const TOO_SMALL: u64 = 2_500_000_000;
 
+/// Los modelos chicos a veces anuncian un cambio («¿Confirmas?») sin pedirlo, y la
+/// persona se queda esperando una tarjeta que no existe. Se les dice una vez.
+const NO_CARD: &str = "[Nota de Caudal, no de la persona. No apareció ninguna tarjeta: anunciaste un cambio, pero no usaste ninguna herramienta que lo pida. Si la persona pidió un cambio y tienes los datos, llama ahora a las herramientas que hagan falta, todas en esta respuesta. Si falta algo que solo ella puede decir, no llames a ninguna.]";
+
+fn announces_a_change(text: &str) -> bool {
+    text.to_lowercase().contains("confirm")
+}
+
 /// `CAUDAL_OLLAMA` permite indicar otra dirección; vacía, no lo busca.
 fn base() -> Option<Url> {
     match std::env::var("CAUDAL_OLLAMA") {
@@ -60,6 +68,7 @@ async fn read_models() -> Option<Vec<Model>> {
     let limit = Duration::from_secs(5);
     let tags: Value = client.get(url(&base, "/api/tags")).timeout(limit).send().await.ok()?.json().await.ok()?;
     let mut found = vec![];
+    let room = crate::find::room().await;
     for m in tags["models"].as_array()? {
         let Some(name) = m["name"].as_str() else { continue };
         // Ollama también lista modelos que corren en su nube: esos no son de aquí.
@@ -74,7 +83,7 @@ async fn read_models() -> Option<Vec<Model>> {
             abilities = answer.json::<Value>().await.unwrap_or_default()["capabilities"].take();
         }
         if abilities.as_array().is_some_and(|a| a.iter().any(|c| c == "tools")) {
-            found.push(Model { name: name.into(), size: m["size"].as_u64().unwrap_or_default() });
+            found.push(Model { name: name.into(), size: m["size"].as_u64().unwrap_or_default(), room });
         }
     }
     Some(found)
@@ -188,6 +197,8 @@ pub async fn run(r: &Request, on_event: &mut impl FnMut(Event)) -> Result<(), Fa
     let taken = json!(tools).to_string().len() + r.system.len();
     let room = ((CONTEXT - ANSWER) * BYTES_PER_TOKEN).saturating_sub(taken).max(9_000);
     let mut wrote = false;
+    // Si dejó algo por confirmar, y desde qué mensaje se le hizo notar que no.
+    let (mut asked, mut reminded) = (!matches!(r.access, Access::Chat(_)), None);
 
     for _ in 0..MAX_STEPS {
         fit(&mut messages, room);
@@ -206,7 +217,8 @@ pub async fn run(r: &Request, on_event: &mut impl FnMut(Event)) -> Result<(), Fa
         let mut answer = Answer::default();
         while let Some(bytes) = reply.chunk().await.map_err(|e| offline(&e))? {
             let new = answer.push(&bytes)?;
-            if new.is_empty() {
+            // Lo que diga después del recordatorio repetiría lo que la persona ya leyó.
+            if new.is_empty() || reminded.is_some() {
                 continue;
             }
             if answer.text.len() == new.len() && std::mem::replace(&mut wrote, true) {
@@ -216,6 +228,14 @@ pub async fn run(r: &Request, on_event: &mut impl FnMut(Event)) -> Result<(), Fa
         }
         messages.push(answer.message());
         if answer.calls.is_empty() {
+            if !asked && reminded.is_none() && announces_a_change(&answer.text) {
+                reminded = Some(messages.len());
+                messages.push(json!({"role": "user", "content": NO_CARD}));
+                continue;
+            }
+            if let Some(start) = reminded.filter(|_| !asked) {
+                messages.truncate(start);
+            }
             // Los encargos no se continúan: guardarlos taparía la conversación.
             if matches!(r.access, Access::Chat(_)) {
                 let saved = json!({"id": id, "messages": messages}).to_string();
@@ -228,6 +248,7 @@ pub async fn run(r: &Request, on_event: &mut impl FnMut(Event)) -> Result<(), Fa
             on_event(Event::Tool(name.into()));
             let arguments = without_nulls(&call["function"]["arguments"]);
             let result = caudal.call(name, arguments).await.map_err(broken)?;
+            asked |= result.contains("\"pendingId\"");
             let mut m = json!({"role": "tool", "tool_name": name, "content": shorten(result, room * 2 / 3)});
             if let Some(id) = call["id"].as_str() {
                 m["tool_call_id"] = json!(id);

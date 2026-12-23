@@ -50,6 +50,17 @@ pub struct Entry {
     pub status: ChangeStatus,
 }
 
+impl Entry {
+    /// Sus datos, sin lo que quedó vacío.
+    pub fn args(&self) -> serde_json::Value {
+        let mut args = serde_json::to_value(&self.change).map(|mut v| v["args"].take()).unwrap_or_default();
+        if let Some(map) = args.as_object_mut() {
+            map.retain(|_, v| !v.is_null() && v.as_array().is_none_or(|a| !a.is_empty()));
+        }
+        args
+    }
+}
+
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Entry> {
     Ok(Entry {
         id: r.get("id")?,
@@ -64,6 +75,12 @@ pub fn of_turn(db: &Db, turn: &str) -> Result<Vec<Entry>> {
     let mut st = db.conn.prepare_cached("select * from chat_changes where turn = ?1 order by rowid")?;
     let rows = st.query_map([turn], from_row)?.collect::<rusqlite::Result<_>>()?;
     Ok(rows)
+}
+
+/// Otro cambio por confirmar que parece el mismo, pedido antes que este.
+pub fn twin<'a>(list: &'a [Entry], entry: &Entry) -> Option<&'a Entry> {
+    let waiting = |e: &&Entry| e.status == ChangeStatus::Pending;
+    list.iter().take_while(|e| e.id != entry.id).filter(waiting).find(|e| waiting(&entry) && entry.change.resembles(&e.change))
 }
 
 fn pending(db: &Db, turn: &str) -> Result<Vec<Entry>> {
@@ -103,6 +120,30 @@ pub fn propose(db: &Db, turn: &str, mut change: Change) -> Result<Entry> {
         params![id, turn, serde_json::to_string(&change)?, serde_json::to_string(&effect)?, db.now_iso()],
     )?;
     Ok(Entry { id, change, effect, status: ChangeStatus::Pending })
+}
+
+/// Corrige uno por confirmar: `fields` trae solo lo que cambia. Sin `id`, el único que hay.
+pub fn amend(db: &Db, turn: &str, id: Option<&str>, fields: serde_json::Map<String, serde_json::Value>) -> Result<Entry> {
+    let mut before = pending(db, turn)?;
+    let at = match id {
+        Some(id) => before.iter().position(|e| e.id == id),
+        None if before.len() == 1 => Some(0),
+        None => return Err(Error::invalid("Hay varios cambios por confirmar, o ninguno: di cuál con «pendingId»")),
+    };
+    let at = at.ok_or_else(|| Error::not_found("Ese cambio ya no está por confirmar"))?;
+    let entry = before.swap_remove(at);
+    before.truncate(at);
+    let mut json = serde_json::to_value(&entry.change)?;
+    if let Some(args) = json["args"].as_object_mut() {
+        args.extend(fields);
+    }
+    let change: Change = serde_json::from_value(json).map_err(|e| Error::invalid(e.to_string()))?;
+    let effect = rehearse(db, &before, &change)?;
+    db.conn.execute(
+        "update chat_changes set change = ?1, effect = ?2 where id = ?3",
+        params![serde_json::to_string(&change)?, serde_json::to_string(&effect)?, entry.id],
+    )?;
+    Ok(Entry { change, effect, ..entry })
 }
 
 /// Pasa lo pendiente a la respuesta siguiente, para decidirlo todo en un solo lugar.

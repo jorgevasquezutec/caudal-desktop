@@ -78,7 +78,7 @@ async fn el_chat_pide_cambios_que_solo_la_app_confirma() {
     let old = movements::create(&db, NewMovement { counterparty: Some("Taxi".into()), ..NewMovement::expense(Cents(2_000)) }).unwrap();
     let c = connect(dir.path(), Mode::Chat("t1".into())).await;
     let names: Vec<_> = c.list_all_tools().await.unwrap().into_iter().map(|t| t.name.to_string()).collect();
-    assert_eq!(names.len(), 26, "{names:?}");
+    assert_eq!(names.len(), 27, "{names:?}");
     // Lo que escriben terceros no entra en la conversación que puede pedir cambios.
     assert!(!names.iter().any(|n| n.contains("documento") || n.starts_with("proponer")), "{names:?}");
 
@@ -87,6 +87,8 @@ async fn el_chat_pide_cambios_que_solo_la_app_confirma() {
     assert_eq!(asked["title"], "Registrar gasto de S/ 25.50");
     assert!(asked["next"].as_str().unwrap().contains("No está hecho"));
     let wrong = call(&c, "eliminar_movimientos", json!({"ids": [old.id]})).await.unwrap();
+    let fixed = call(&c, "corregir_pendiente", json!({"pendingId": asked["pendingId"], "fields": {"note": "con postre"}})).await.unwrap();
+    assert!(fixed["pendingId"] == asked["pendingId"] && fixed["details"].to_string().contains("con postre"), "{fixed}");
     call(&c, "quitar_pendientes", json!({"ids": [wrong["pendingId"]]})).await.unwrap();
     assert!(call(&c, "quitar_pendientes", json!({"ids": [wrong["pendingId"]]})).await.is_err());
     assert_eq!(movements::count(&db, &Filter::default()).unwrap(), 1, "nada cambió todavía");
