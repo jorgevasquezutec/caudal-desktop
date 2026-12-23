@@ -1,10 +1,11 @@
 //! Piezas que conocen los datos: elegir categoría y etiquetas, el resumen del
 //! mes y la oferta de crear una regla. Las comparten varias pantallas.
 
-use crate::ui::kit::{category_color, cx, use_uid, Button, Chip, Choice, Variant};
+use crate::ui::kit::{Button, Chip, Choice, SelectField, Variant, category_color, cx, use_uid};
 use crate::ui::state::{use_app, App};
 use caudal_core::models::{Category, Movement, MovementKind, Tag};
 use caudal_core::services::{categories, rules, tags};
+use caudal_core::services::accounts::Account;
 use dioxus::prelude::*;
 use std::time::Duration;
 
@@ -296,6 +297,21 @@ pub fn RuleOfferBar(offer: Signal<Option<RuleOffer>>) -> Element {
 /// Bancos y billeteras comunes en Perú, más los que ya usó la persona.
 const PROVIDERS: [&str; 9] = ["BCP", "Interbank", "BBVA", "Scotiabank", "CMR", "Diners", "iO", "Yape", "Plin"];
 
+/// Cuotas escritas: vacío o 1 = sin cuotas. `None` = no se entiende.
+pub fn parse_installments(text: &str) -> Option<Option<u32>> {
+    match text.trim() {
+        "" => Some(None),
+        t => t.parse().ok().filter(|n| (1..=60).contains(n)).map(|n: u32| Some(n).filter(|n| *n > 1)),
+    }
+}
+
+/// Cuál de sus cuentas; "" = ninguna.
+#[component]
+pub fn AccountField(label: String, none: String, value: String, accounts: Vec<Account>, onchange: EventHandler<String>) -> Element {
+    let options = std::iter::once((String::new(), none)).chain(accounts.into_iter().map(|a| (a.id, a.name))).collect::<Vec<_>>();
+    rsx! { SelectField { label, value, options, onchange } }
+}
+
 /// Banco o cuenta: sugiere los conocidos y acepta cualquier otro.
 #[component]
 pub fn ProviderField(value: String, known: Vec<String>, onchange: EventHandler<String>) -> Element {
@@ -305,7 +321,7 @@ pub fn ProviderField(value: String, known: Vec<String>, onchange: EventHandler<S
     options.extend(known.into_iter().filter(|p| !PROVIDERS.iter().any(|q| q.eq_ignore_ascii_case(p))));
     rsx! {
         div { class: "text-field__group",
-            label { class: "text-field__label", r#for: "{id}", "Banco o cuenta" }
+            label { class: "text-field__label", r#for: "{id}", "Banco" }
             input {
                 id: "{id}",
                 class: "text-field__field",

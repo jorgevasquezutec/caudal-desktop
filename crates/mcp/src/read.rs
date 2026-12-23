@@ -8,7 +8,7 @@ use caudal_core::money::{Cents, Currency};
 use caudal_core::services::movements::{self, Filter, Pick};
 use caudal_core::services::names::{category_id, means_none, tag_id};
 use caudal_core::services::reports::{self, Slice};
-use caudal_core::services::{allocations, categories, deductions, people, receivables, recurring, tags, taxes};
+use caudal_core::services::{accounts, allocations, categories, deductions, people, receivables, recurring, tags, taxes};
 use caudal_core::Db;
 use chrono::{Datelike, NaiveDate};
 use rmcp::handler::server::wrapper::Parameters;
@@ -40,6 +40,8 @@ pub struct SearchArgs {
     category: Option<String>,
     /// Banco o billetera, tal como aparece en los movimientos.
     provider: Option<String>,
+    /// Nombre de una de sus cuentas o tarjetas (ver «cuentas»).
+    account: Option<String>,
     /// Nombre de una etiqueta.
     tag: Option<String>,
     /// Texto libre sobre comercio y nota.
@@ -117,6 +119,7 @@ pub(crate) fn row(m: &Movement, names: &HashMap<String, String>) -> Value {
         "category": m.category_id.as_ref().and_then(|id| names.get(id)),
     });
     let extra = [
+        ("installments", m.installments.map(|n| json!(n))),
         ("note", m.note.as_ref().map(|n| json!(n))),
         ("tags", (!m.tags.is_empty()).then(|| m.tags.iter().map(|t| json!(t.name)).collect())),
         ("excluded", m.excluded.then(|| m.excluded_reason.map_or(json!("manual"), |r| json!(r)))),
@@ -168,6 +171,7 @@ fn search(db: &Db, a: &SearchArgs) -> Result<Value> {
         category,
         tag: a.tag.as_deref().map(|t| tag_id(db, t).map(Pick::Is)).transpose()?,
         provider: a.provider.clone().map(Pick::Is),
+        account: a.account.as_deref().map(|n| accounts::find(db, n)).transpose()?.map(|a| Pick::Is(a.id)),
         excluded: (!a.include_excluded).then_some(false),
         query: a.search.clone(),
         ..base
@@ -268,6 +272,31 @@ fn owed(db: &Db, all: bool) -> Result<Value> {
         })
         .collect();
     Ok(json!({"totalPending": per_currency(open), "receivables": rows}))
+}
+
+fn all_accounts(db: &Db) -> Result<Value> {
+    let (mut rows, mut every) = (vec![], vec![]);
+    for a in accounts::list(db)? {
+        let standings = accounts::standings(db, &a)?;
+        let balances: Vec<_> = standings
+            .iter()
+            .map(|s| {
+                let mut v = json!({"currency": s.currency, "balance": s.balance, "checkedOn": lima_date(s.checked_at)});
+                if let Some(gap) = s.gap {
+                    v["unexplained"] = json!({"amount": gap, "since": s.gap_since.map(lima_date)});
+                }
+                if let Some(b) = &s.bill {
+                    v["toPay"] = json!({"amount": b.amount, "dueOn": b.due_on});
+                    v["openCycle"] = json!({"spent": b.running, "closesOn": b.closes_on});
+                }
+                v
+            })
+            .collect();
+        rows.push(json!({"name": a.name, "kind": a.kind, "bank": a.provider, "balances": balances}));
+        every.extend(standings);
+    }
+    let t = accounts::totals(db, &every)?;
+    Ok(json!({"accounts": rows, "have": t.have, "owe": t.owe, "netPen": t.net_pen}))
 }
 
 fn tax_year(db: &Db, year: i32) -> Result<Value> {
@@ -397,6 +426,15 @@ impl Caudal {
     )]
     fn allocations(&self, Parameters(a): Parameters<MonthArgs>) -> CallToolResult {
         self.json(|db| allocations_at(db, period(db, a.period.as_deref())?))
+    }
+
+    #[tool(
+        name = "cuentas",
+        description = "Cuánto hay en cada cuenta y cuánto se debe en cada tarjeta (saldo negativo = se debe), lo que toca pagar y cuándo (toPay), lo que va del ciclo abierto, y el total (have, owe, netPen). unexplained: lo que no calzó con el banco. Sin balances = la persona todavía no anotó su saldo.",
+        annotations(title = "Cuentas y tarjetas", read_only_hint = true, open_world_hint = false)
+    )]
+    fn accounts(&self) -> CallToolResult {
+        self.json(all_accounts)
     }
 
     #[tool(

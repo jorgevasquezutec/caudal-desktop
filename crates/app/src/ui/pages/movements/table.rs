@@ -7,7 +7,7 @@ use caudal_core::dates::{lima_date, relative_date};
 use caudal_core::models::{Category, ExclusionReason, Movement, MovementKind};
 use caudal_core::money::{format_money, Cents, Currency};
 use caudal_core::services::movements::{self, Bulk};
-use caudal_core::services::{attachments, changes};
+use caudal_core::services::{accounts, attachments, changes};
 use caudal_core::services::tags::TagUsage;
 use chrono::NaiveDate;
 use dioxus::prelude::*;
@@ -416,8 +416,9 @@ pub fn BulkBar(picked: Vec<Movement>, categories: Vec<Category>, tags: Vec<TagUs
     let count = if n == 1 { "1 seleccionado".to_owned() } else { format!("{n} seleccionados") };
     let done = if n == 1 { "1 movimiento actualizado".to_owned() } else { format!("{n} movimientos actualizados") };
     let send = move |change: Bulk| run.call((change, done.clone()));
-    let (by_category, by_tag, untag, exclude, include, review) =
-        (send.clone(), send.clone(), send.clone(), send.clone(), send.clone(), send);
+    let accounts = app.read(accounts::list)?;
+    let (by_account, by_category, by_tag, untag, exclude, include, review) =
+        (send.clone(), send.clone(), send.clone(), send.clone(), send.clone(), send.clone(), send);
     rsx! {
         div { class: "bulk-bar__bar", role: "region", aria_label: "Acciones sobre la selección",
             span { class: "bulk-bar__count", "{count}" }
@@ -432,6 +433,20 @@ pub fn BulkBar(picked: Vec<Movement>, categories: Vec<Category>, tags: Vec<TagUs
                                 clear_label: "Sin categoría",
                                 options: category_choices(&categories, kind),
                                 onpick: move |id| by_category(Bulk { category_id: Some(id), ..Default::default() }),
+                            }
+                        }
+                    }
+                }
+                if !accounts.is_empty() {
+                    span { class: "popover__anchor",
+                        Button { variant: Variant::Secondary, onclick: move |_| open.set(Some("cuenta")), "Cuenta" }
+                        if open() == Some("cuenta") {
+                            Popover { above: true, align_end: true, label: "Cuenta de los seleccionados", onclose: move |_| open.set(None),
+                                ChoiceList {
+                                    label: "Cuenta",
+                                    options: accounts.iter().map(|a| Choice::new(&a.id, &a.name)).collect::<Vec<_>>(),
+                                    onpick: move |id: Option<String>| by_account(Bulk { account_id: id, ..Default::default() }),
+                                }
                             }
                         }
                     }

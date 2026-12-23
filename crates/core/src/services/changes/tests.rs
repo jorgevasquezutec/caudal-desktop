@@ -458,3 +458,39 @@ fn un_registro_manipulado_no_toca_la_base() {
         assert_eq!(dump(&db), before);
     }
 }
+
+#[test]
+fn las_cuentas_se_manejan_desde_el_chat() {
+    let db = db();
+    let t = |op: &str, args: Value| round_trip(&db, op, args);
+    let keep = |args: Value| {
+        let turn = crate::db::new_id();
+        propose(&db, &turn, change("account", args)).unwrap();
+        confirm(&db, &turn).unwrap();
+    };
+    let bcp = json!({"action": "crear", "name": "Sueldo", "kind": "bank", "provider": "BCP", "balance": 1500});
+    let e = t("account", bcp.clone());
+    assert_eq!((e.title.as_str(), e.lines.join(" · ").as_str()), ("Crear la cuenta «Sueldo»", "Banco: BCP · Tienes S/ 1,500.00"));
+    keep(bcp);
+    let io = json!({"action": "crear", "name": "iO", "kind": "card", "provider": "iO", "balance": 300, "closingDay": 25, "dueDay": 10});
+    let e = t("account", io.clone());
+    assert_eq!(e.lines.join(" · "), "Banco: iO · Debes S/ 300.00 · Cierra el 25 y se paga el 10");
+    keep(io);
+
+    let e = t("account", json!({"action": "pase", "name": "sueldo", "to": "io", "amount": 300}));
+    assert_eq!(e.title, "Pagar S/ 300.00 de «iO»");
+    let e = t("account", json!({"action": "saldo", "name": "Sueldo", "balance": 1400, "date": "2026-07-14"}));
+    assert_eq!(e.lines[0], "Tienes S/ 1,400.00");
+    let e = t("account", json!({"action": "editar", "name": "iO", "newName": "Tarjeta iO", "dueDay": 12}));
+    assert!(e.lines.contains(&"Ciclo: Cierra el 25 y se paga el 10 → Cierra el 25 y se paga el 12".to_owned()), "{e:?}");
+    let e = t("create_movement", json!({"kind": "expense", "amount": 1200, "counterparty": "Tienda", "account": "iO", "installments": 12}));
+    assert!(e.lines.contains(&"Cuenta: iO".to_owned()) && e.lines.contains(&"Cuotas: 12".to_owned()), "{e:?}");
+
+    let m = movements::create(&db, NewMovement { provider: Some("BCP".into()), ..NewMovement::expense(Cents(5_000)) }).unwrap();
+    let e = t("edit_movements", json!({"ids": [m.id], "toAccount": "iO"}));
+    assert!(e.lines.contains(&"Llegó a: — → iO".to_owned()), "{e:?}");
+    let e = t("account", json!({"action": "eliminar", "name": "Sueldo"}));
+    assert!(e.careful && e.lines == ["Sin cuenta desde ahora: 1 movimiento"], "{e:?}");
+    let wrong = propose(&db, "x", change("account", json!({"action": "saldo", "name": "BBVA", "balance": 1}))).unwrap_err();
+    assert!(wrong.to_string().contains("Opciones"), "{wrong}");
+}

@@ -16,7 +16,12 @@ type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 
 /// Cada migración corre una sola vez, en orden. Nunca se edita una publicada:
 /// se agrega otra al final.
-const MIGRATIONS: &[&str] = &[include_str!("schema.sql"), include_str!("002_chat.sql"), include_str!("003_mail.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("schema.sql"),
+    include_str!("002_chat.sql"),
+    include_str!("003_mail.sql"),
+    include_str!("004_accounts.sql"),
+];
 
 /// Carpeta de las copias, junto a la base.
 pub const BACKUPS: &str = "respaldos";

@@ -1,5 +1,6 @@
 //! Una pantalla por archivo.
 
+pub mod accounts;
 pub mod allocations;
 pub mod assistant;
 pub mod dashboard;
@@ -26,6 +27,7 @@ pub fn Current() -> Element {
         Route::Movements(query) => rsx! { movements::Movements { query } },
         Route::Dashboard => rsx! { dashboard::Dashboard {} },
         Route::Review => rsx! { review::Review {} },
+        Route::Accounts => rsx! { accounts::Accounts {} },
         Route::People => rsx! { people::People {} },
         Route::Receivables => rsx! { receivables::Receivables {} },
         Route::Allocations => rsx! { allocations::Allocations {} },

@@ -126,8 +126,12 @@ pub struct StatementLine {
 pub struct AccountStatement {
     pub bank: AccountBank,
     pub account: String,
+    pub currency: Currency,
     pub period_start: NaiveDate,
     pub period_end: NaiveDate,
+    /// Lo que había antes de la primera línea y después de la última.
+    pub opening: Cents,
+    pub closing: Cents,
     pub lines: Vec<StatementLine>,
 }
 
@@ -243,6 +247,18 @@ pub fn interpret_email(email: &RawEmail, ignore: &[UserIgnoreRule], deps: &dyn P
 /// ¿Lo leyó el lector de un estado de cuenta de tarjeta?
 pub fn is_card_statement(matched_by: &str) -> bool {
     card_statements::CARD_STATEMENTS.iter().any(|s| s.name == matched_by)
+}
+
+/// ¿Se pagó con tarjeta de crédito? `None` si el correo no lo dice: el aviso de
+/// consumo de BCP e Interbank es el mismo para débito y crédito.
+pub fn paid_by_card(matched_by: &str) -> Option<bool> {
+    match matched_by {
+        "cmr-consumo" | "diners-club" | "interbank-plin-tc" | "estado-de-tarjeta" => Some(true),
+        "bcp-debito" | "bcp-devolucion" | "interbank-consumo-tarjeta" => None,
+        name if is_card_statement(name) => Some(true),
+        name if name.starts_with("bcp-") || name.starts_with("interbank-") || name.starts_with("bbva-") => Some(false),
+        _ => None,
+    }
 }
 
 /// Los recibos de donación que Caudal sabe leer. No interesan a todos: solo se

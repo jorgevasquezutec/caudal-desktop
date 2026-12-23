@@ -34,6 +34,11 @@ pub fn lima_noon(date: NaiveDate) -> DateTime<Utc> {
     lima_instant(date, 12, 0).expect("el mediodía siempre existe")
 }
 
+/// El último instante de un día en Lima.
+pub fn date_end(date: NaiveDate) -> DateTime<Utc> {
+    lima_noon(date) + Duration::hours(12) - Duration::milliseconds(1)
+}
+
 /// Hora de Lima "HH:MM"; `None` si solo se conoce la fecha (anclada a mediodía).
 pub fn lima_time(dt: DateTime<Utc>) -> Option<String> {
     (dt != lima_noon(lima_date(dt))).then(|| (dt - Duration::hours(LIMA_OFFSET_HOURS)).format("%H:%M").to_string())

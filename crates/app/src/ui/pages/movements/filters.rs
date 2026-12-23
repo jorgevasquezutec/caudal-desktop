@@ -5,6 +5,7 @@ use crate::ui::state::{use_app, MovementsQuery, Range, Route};
 use caudal_core::dates::{short_date, Period};
 use caudal_core::models::{Category, MovementKind};
 use caudal_core::money::Currency;
+use caudal_core::services::accounts;
 use caudal_core::services::movements::{self, Pick};
 use caudal_core::services::tags::TagUsage;
 use chrono::{Datelike, Days, NaiveDate};
@@ -40,7 +41,11 @@ pub fn Filters(query: MovementsQuery, categories: Vec<Category>, tags: Vec<TagUs
     provider_options.extend(providers.iter().map(|p| Choice::new(p, p).color(provider_color(p))));
     let mut tag_options = vec![none("Sin etiqueta")];
     tag_options.extend(tags.iter().map(|t| Choice::new(&t.tag.id, format!("#{}", t.tag.name))));
+    let accounts = app.read(accounts::list)?;
+    let mut account_options = vec![none("Sin cuenta")];
+    account_options.extend(accounts.iter().map(|a| Choice::new(&a.id, &a.name)));
     let any = query.kind.is_some()
+        || query.account.is_some()
         || query.currency.is_some()
         || query.provider.is_some()
         || query.category.is_some()
@@ -79,6 +84,15 @@ pub fn Filters(query: MovementsQuery, categories: Vec<Category>, tags: Vec<TagUs
             value: picked(&query.provider),
             options: provider_options,
             onchange: move |v| set(Box::new(move |q| q.provider = pick(v))),
+        }
+        if !accounts.is_empty() {
+            FilterSelect {
+                label: "Cuenta",
+                all_label: "Todas",
+                value: picked(&query.account),
+                options: account_options,
+                onchange: move |v| set(Box::new(move |q| q.account = pick(v))),
+            }
         }
         FilterSelect {
             label: "Categoría",

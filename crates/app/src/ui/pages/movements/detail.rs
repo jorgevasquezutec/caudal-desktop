@@ -2,13 +2,13 @@ use super::attachments::Attachments;
 use super::recategorize;
 use super::table::title_of;
 use crate::ui::kit::{parse_amount, parse_rate, Button, DateField, Inspector, Segmented, TextField, Variant};
-use crate::ui::pickers::{CategoryChips, ProviderField, RuleOffer, TagPicker};
+use crate::ui::pickers::{parse_installments, AccountField, CategoryChips, ProviderField, RuleOffer, TagPicker};
 use crate::ui::state::{use_app, App, Route};
 use caudal_core::dates::{lima_date, lima_time};
 use caudal_core::models::{Movement, MovementKind};
 use caudal_core::money::{format_money, Currency};
 use caudal_core::services::movements::{self, Patch};
-use caudal_core::services::{attachments, changes, receivables};
+use caudal_core::services::{accounts, attachments, changes, receivables};
 use chrono::NaiveDate;
 use dioxus::prelude::*;
 
@@ -48,6 +48,9 @@ struct Form {
     note: String,
     provider: String,
     rate: String,
+    account: String,
+    to_account: String,
+    installments: String,
 }
 
 impl Form {
@@ -61,6 +64,9 @@ impl Form {
             note: m.note.clone().unwrap_or_default(),
             provider: m.provider.clone().unwrap_or_default(),
             rate: m.fx_rate.map(|r| r.short()).unwrap_or_default(),
+            account: m.account_id.clone().unwrap_or_default(),
+            to_account: m.to_account_id.clone().unwrap_or_default(),
+            installments: m.installments.map(|n| n.to_string()).unwrap_or_default(),
         }
     }
 }
@@ -87,6 +93,11 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
     use_drop(move || app.unsaved.set(false));
     let mut error = use_signal(|| None::<String>);
     let providers = app.read(movements::providers)?;
+    let accounts: Vec<_> = app.read(accounts::list)?.into_iter().filter(|a| a.holds(form.read().currency)).collect();
+    let (by_id, is_expense) = (accounts.clone(), form.read().kind == MovementKind::Expense);
+    let on_card = is_expense && accounts.iter().any(|a| a.id == form.read().account && a.is_card());
+    let others: Vec<_> = accounts.iter().filter(|a| a.id != form.read().account).cloned().collect();
+    let before = saved.clone();
 
     let sign = if m.kind == MovementKind::Expense { "-" } else { "+" };
     let title = title_of(&m);
@@ -108,6 +119,10 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
         if dollars && text(&typed.rate).is_some() && new_rate.is_none() {
             return error.set(Some("Escribe un tipo de cambio válido, como 3.75".into()));
         }
+        let Some(installments) = parse_installments(&typed.installments) else {
+            return error.set(Some("Las cuotas van de 1 a 60".into()));
+        };
+        let id = |s: &str| Some(s.to_owned()).filter(|s| !s.is_empty());
         // Mover el día conserva la hora que vino del banco.
         let days = on.signed_duration_since(lima_date(original.occurred_at));
         let patch = Patch {
@@ -120,6 +135,9 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
             fx_rate: (dollars && new_rate != original.fx_rate).then_some(new_rate),
             kind: Some(typed.kind),
             currency: Some(typed.currency),
+            account_id: (typed.account != before.account).then(|| id(&typed.account)),
+            to_account_id: (typed.to_account != before.to_account).then(|| id(&typed.to_account)),
+            installments: (installments != original.installments).then_some(installments),
             ..Default::default()
         };
         match app.try_write(|db| movements::update(db, &original.id, patch)) {
@@ -191,6 +209,33 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
             }
             TextField { label: "Descripción", placeholder: "Opcional", value: form.read().note.clone(), oninput: move |v| form.write().note = v }
             ProviderField { value: form.read().provider.clone(), known: providers, onchange: move |v| form.write().provider = v }
+            if !accounts.is_empty() {
+                AccountField {
+                    label: "Cuenta",
+                    none: "Ninguna",
+                    value: form.read().account.clone(),
+                    accounts,
+                    onchange: move |v: String| {
+                        // El banco sigue a la cuenta.
+                        if let Some(bank) = by_id.iter().find(|a| a.id == v).and_then(|a| a.provider.clone()) {
+                            form.write().provider = bank;
+                        }
+                        form.write().account = v;
+                    },
+                }
+            }
+            if on_card {
+                TextField { label: "Cuotas", placeholder: "Sin cuotas", value: form.read().installments.clone(), oninput: move |v| form.write().installments = v }
+            }
+            if is_expense && !others.is_empty() {
+                AccountField {
+                    label: "¿Llegó a otra cuenta tuya?",
+                    none: "No, es un gasto",
+                    value: form.read().to_account.clone(),
+                    accounts: others,
+                    onchange: move |v| form.write().to_account = v,
+                }
+            }
             if let Some(e) = error() {
                 p { class: "recategorize-drawer__edit-error", role: "alert", "{e}" }
             }

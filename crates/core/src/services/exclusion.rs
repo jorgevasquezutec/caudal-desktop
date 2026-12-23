@@ -7,7 +7,7 @@
 use crate::db::new_id;
 use crate::error::{Error, Result};
 use crate::models::{ExclusionReason, Movement, MovementKind, MovementSource};
-use crate::services::movements;
+use crate::services::{accounts, movements};
 use crate::text::{fold, join_present, strip_accents};
 use crate::Db;
 use regex::Regex;
@@ -165,6 +165,8 @@ pub fn exclude(db: &Db, ids: &[String], reason: ExclusionReason) -> Result<usize
         }
         if reason == ExclusionReason::OwnTransfer {
             create_mirrors(db, Some(ids))?;
+        } else {
+            ids.iter().try_for_each(|id| accounts::place(db, Some(id)))?;
         }
         Ok(n)
     })
@@ -176,7 +178,7 @@ pub fn include(db: &Db, ids: &[String]) -> Result<usize> {
         let mut n = 0;
         for id in ids {
             let changed = db.conn.execute(
-                "update movements set excluded_at = null, excluded_reason = null, reincluded_at = ?1
+                "update movements set excluded_at = null, excluded_reason = null, reincluded_at = ?1, to_account_id = null
                   where id = ?2 and excluded_reason is not null",
                 [&db.now_iso(), id],
             )?;
@@ -259,6 +261,7 @@ pub fn create_mirrors(db: &Db, ids: Option<&[String]>) -> Result<usize> {
         let provider = origin.provider.as_deref().unwrap_or_default();
         let Some(dest) = destinations.get(provider) else { continue };
         let who = mirror_counterparty(provider, origin.counterparty.as_deref().unwrap_or_default());
+        let id = new_id();
         created += db.conn.execute(
             "insert into movements (id, kind, amount, currency, source, provider, counterparty, occurred_at, created_at,
                                     fx_rate, fx_rate_date, fx_rate_source, excluded_at, excluded_reason, reviewed_at, transfer_of)
@@ -266,8 +269,9 @@ pub fn create_mirrors(db: &Db, ids: Option<&[String]>) -> Result<usize> {
                     fx_rate, fx_rate_date, fx_rate_source, ?4, 'own_transfer', ?4, id
                from movements where id = ?5
              on conflict do nothing",
-            params![new_id(), dest, who, db.now_iso(), origin.id],
+            params![id, dest, who, db.now_iso(), origin.id],
         )?;
+        accounts::place(db, Some(&id))?;
     }
     Ok(created)
 }

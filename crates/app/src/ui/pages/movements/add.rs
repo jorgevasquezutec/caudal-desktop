@@ -1,12 +1,12 @@
 use crate::ui::kit::{parse_amount, parse_rate, Button, DateField, Drawer, Segmented, TextField, Variant};
-use crate::ui::pickers::{CategoryChips, ProviderField, TagPicker};
+use crate::ui::pickers::{parse_installments, AccountField, CategoryChips, ProviderField, TagPicker};
 use crate::ui::state::{use_app, Route};
 use caudal_core::dates::lima_noon;
 use caudal_core::models::MovementKind;
 use caudal_core::money::{format_money, Currency};
-use caudal_core::services::movements::{self, NewMovement};
+use caudal_core::services::movements::{self, NewMovement, Patch};
 use caudal_core::services::receivables::{self, Input};
-use caudal_core::services::{allocations, fx, rules};
+use caudal_core::services::{accounts, allocations, fx, rules};
 use chrono::NaiveDate;
 use dioxus::prelude::*;
 
@@ -19,6 +19,8 @@ pub fn AddMovement(date: NaiveDate, onclose: EventHandler<()>) -> Element {
     let mut who = use_signal(String::new);
     let mut note = use_signal(String::new);
     let mut provider = use_signal(String::new);
+    let mut account = use_signal(String::new);
+    let mut installments = use_signal(String::new);
     let mut day = use_signal(|| Some(date));
     let mut rate = use_signal(String::new);
     // `None` = nadie la tocó: vale la que sugieren las reglas.
@@ -44,6 +46,8 @@ pub fn AddMovement(date: NaiveDate, onclose: EventHandler<()>) -> Element {
         _ => None,
     };
     let providers = app.read(movements::providers)?;
+    let accounts: Vec<_> = app.read(accounts::list)?.into_iter().filter(|a| a.holds(currency())).collect();
+    let on_card = kind() == MovementKind::Expense && accounts.iter().any(|a| a.id == *account.read() && a.is_card());
 
     let save = {
         let category = category.clone();
@@ -86,7 +90,20 @@ pub fn AddMovement(date: NaiveDate, onclose: EventHandler<()>) -> Element {
             new.tag_ids = tag_ids();
             new.occurred_at = Some(lima_noon(on));
             new.fx_rate = fx_rate.filter(|_| currency() == Currency::Usd);
-            match app.try_write(|db| movements::create(db, new)) {
+            // Al cambiar de moneda, la cuenta elegida puede haber salido de la lista.
+            new.account_id = text(account).filter(|id| app.peek(|db| accounts::get(db, id)).is_some_and(|a| a.holds(currency())));
+            let typed = if on_card { installments() } else { String::new() };
+            let Some(times) = parse_installments(&typed) else {
+                return error.set(Some("Las cuotas van de 1 a 60".into()));
+            };
+            let saved = app.try_write(|db| {
+                let m = movements::create(db, new)?;
+                match times {
+                    None => Ok(m),
+                    n => movements::update(db, &m.id, Patch { installments: Some(n), ..Default::default() }),
+                }
+            });
+            match saved {
                 Ok(_) => {
                     app.notify("Movimiento guardado");
                     onclose.call(());
@@ -162,7 +179,15 @@ pub fn AddMovement(date: NaiveDate, onclose: EventHandler<()>) -> Element {
                 }
                 TextField { label: "Descripción", placeholder: "Opcional", value: note(), oninput: move |v| note.set(v) }
                 if !unpaid {
-                    ProviderField { value: provider(), known: providers, onchange: move |v| provider.set(v) }
+                    if !accounts.is_empty() {
+                        AccountField { label: "Cuenta", none: "Ninguna", value: account(), accounts, onchange: move |v| account.set(v) }
+                    }
+                    if account.read().is_empty() {
+                        ProviderField { value: provider(), known: providers, onchange: move |v| provider.set(v) }
+                    }
+                    if on_card {
+                        TextField { label: "Cuotas", placeholder: "Sin cuotas", value: installments(), oninput: move |v| installments.set(v) }
+                    }
                 }
                 div {
                     span { class: "add-movement-drawer__label", "Categoría" }

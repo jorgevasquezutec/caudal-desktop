@@ -124,6 +124,7 @@ pub fn Files() -> Element {
                             }
                             match r.outcome {
                                 Err(e) => rsx! { span { class: "gmail__summary-alert", "{e}" } },
+                                Ok(Outcome::Imported(0)) => rsx! { span { class: "gmail__summary-created", "Se guardó su saldo en Cuentas" } },
                                 Ok(Outcome::Imported(1)) => rsx! { span { class: "gmail__summary-created", "Se agregó 1 movimiento" } },
                                 Ok(Outcome::Imported(n)) => rsx! { span { class: "gmail__summary-created", "Se agregaron {n} movimientos" } },
                                 Ok(Outcome::Repeated) => rsx! { span { class: "gmail__summary-notice", "Ya lo habías subido: no había nada nuevo" } },
@@ -158,7 +159,7 @@ pub fn Files() -> Element {
 
 /// Un estado de ahorros con algo que Caudal todavía no tiene.
 fn has_new(outcome: &Result<Outcome, String>) -> bool {
-    matches!(outcome, Ok(Outcome::Statement(found)) if found.summary.created + found.summary.created_excluded > 0)
+    matches!(outcome, Ok(Outcome::Statement(found)) if found.summary.created + found.summary.created_excluded > 0 || !found.summary.balance_known)
 }
 
 /// "Interbank · Enero 2026" dice más que el nombre que el banco le puso al archivo.
@@ -185,21 +186,24 @@ fn done_text(sum: Added) -> String {
 fn Statement(summary: Summary, separate: Vec<usize>, onseparate: EventHandler<(usize, bool)>) -> Element {
     let s = summary;
     let new = s.created + s.created_excluded;
-    let money = |c: Cents| format_money(Currency::Pen, c);
+    let money = |c: Cents| format_money(s.currency, c);
     rsx! {
         span { class: "gmail__connection-meta",
             "{s.bank.name()} {s.account} · del {short_date(s.period_start)} al {short_date(s.period_end)} · {s.lines} operaciones"
         }
         if s.fees > 0 {
             span { class: "gmail__connection-meta",
-                if s.fees == 1 { "1 cobro del banco (ITF o mantenimiento) no se agrega." } else { "{s.fees} cobros del banco (ITF o mantenimiento) no se agregan." }
+                if s.fees == 1 { "1 cobro del banco (ITF o mantenimiento): {money(s.fee_total)}." } else { "{s.fees} cobros del banco (ITF y mantenimiento), que se juntan en uno: {money(s.fee_total)}." }
             }
         }
         if !s.alike.is_empty() {
-            AlikeLines { lines: s.alike.clone(), separate, onseparate }
+            AlikeLines { lines: s.alike.clone(), currency: s.currency, separate, onseparate }
         }
         if new == 0 {
             span { class: "gmail__summary-notice", "Todo lo de este estado ya está en Caudal." }
+            if !s.balance_known {
+                span { class: "gmail__connection-meta", "Falta guardar su saldo al {short_date(s.period_end)}: {money(s.closing)}." }
+            }
         } else {
             span { class: "gmail__summary-notice",
                 match s.existing {
@@ -241,7 +245,7 @@ fn Statement(summary: Summary, separate: Vec<usize>, onseparate: EventHandler<(u
 
 /// Se dieron por ya anotadas solo por el monto y la fecha: la persona puede decir que no.
 #[component]
-fn AlikeLines(lines: Vec<Alike>, separate: Vec<usize>, onseparate: EventHandler<(usize, bool)>) -> Element {
+fn AlikeLines(lines: Vec<Alike>, currency: Currency, separate: Vec<usize>, onseparate: EventHandler<(usize, bool)>) -> Element {
     let n = lines.len();
     rsx! {
         details { open: true,
@@ -263,7 +267,7 @@ fn AlikeLines(lines: Vec<Alike>, separate: Vec<usize>, onseparate: EventHandler<
                                 span { "{short_date(l.date)} · {l.description}" }
                                 span { class: "gmail__connection-meta", "En Caudal: {short_date(l.noted_on)} · {l.noted_as}" }
                             }
-                            span { "{format_money(Currency::Pen, l.amount)}" }
+                            span { "{format_money(currency, l.amount)}" }
                         }
                     }
                 }

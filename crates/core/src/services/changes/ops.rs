@@ -7,6 +7,7 @@ use crate::dates::{lima_date, lima_noon, short_date, Period};
 use crate::error::{Error, Result};
 use crate::models::{DeductionConcept, ExclusionReason, Movement, MovementKind};
 use crate::money::{format_money, Cents, Currency, FxRate, Percent};
+use crate::services::accounts::{self, AccountKind, BalanceSource, Transfer};
 use crate::services::allocations::{self, Allocation, IncomeScope, Mark};
 use crate::services::movements::{self, Bulk, Filter, NewMovement, Patch};
 use crate::services::names::{category_id, means_none, pick, tag_id, Named};
@@ -66,6 +67,10 @@ args!(CreateMovement {
     pub tags: Vec<String>,
     /// Soles por dólar, solo si la persona lo dijo.
     pub fx_rate: Option<FxRate>,
+    /// Nombre de una de sus cuentas o tarjetas (ver «cuentas»), si dijo con cuál.
+    pub account: Option<String>,
+    /// En cuántas cuotas, si fue con tarjeta de crédito.
+    pub installments: Option<u32>,
 });
 
 args!(EditMovements {
@@ -97,6 +102,12 @@ args!(EditMovements {
     pub kind: Option<MovementKind>,
     /// Si se registró en la moneda equivocada. Solo con un movimiento.
     pub currency: Option<Currency>,
+    /// De qué cuenta o tarjeta suya es (ver «cuentas»).
+    pub account: Option<String>,
+    /// A qué cuenta suya llegó, si fue un pase o el pago de una tarjeta: deja de contar como gasto. Texto vacío = quitarla.
+    pub to_account: Option<String>,
+    /// En cuántas cuotas se compró; 1 = sin cuotas.
+    pub installments: Option<u32>,
 });
 
 args!(DeleteMovements {
@@ -322,6 +333,34 @@ args!(ChangeOwnAccounts {
     pub destinations: Option<Vec<Destination>>,
 });
 
+actions!(AccountAction { Crear, Editar, Eliminar, Saldo, Pase });
+args!(ChangeAccount {
+    /// saldo: anota cuánto hay (balance) hoy o en «date». pase: mueve plata de una cuenta a otra suya, o paga una
+    /// tarjeta (de «name» a «to», con «amount»); no es un gasto.
+    pub action: AccountAction,
+    /// Nombre actual (ver «cuentas») o el de la nueva.
+    pub name: String,
+    pub new_name: Option<String>,
+    /// Hace falta al crear.
+    pub kind: Option<AccountKind>,
+    /// Una cuenta de banco es de una sola moneda (por defecto, soles). Una tarjeta o el efectivo llevan las dos.
+    pub currency: Option<Currency>,
+    /// Banco con el que llegan sus movimientos: BCP, Interbank, iO…
+    pub provider: Option<String>,
+    /// Al crear y con saldo: cuánto hay. En una tarjeta, cuánto se debe, en positivo.
+    pub balance: Option<Cents>,
+    /// Tarjeta: día del mes en que cierra, de 1 a 31.
+    pub closing_day: Option<u32>,
+    /// Tarjeta: día del mes en que se paga, de 1 a 31.
+    pub due_day: Option<u32>,
+    /// Con pase: la cuenta o tarjeta que recibe.
+    pub to: Option<String>,
+    /// Con pase: cuánto.
+    pub amount: Option<Cents>,
+    /// Día del saldo o del pase, AAAA-MM-DD. Por defecto, hoy.
+    pub date: Option<NaiveDate>,
+});
+
 /// Una operación pedida desde el chat, tal como se guarda hasta que se confirma.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", content = "args", rename_all = "snake_case")]
@@ -340,6 +379,7 @@ pub enum Change {
     Receipt(ChangeReceipt),
     Person(ChangePerson),
     OwnAccounts(ChangeOwnAccounts),
+    Account(ChangeAccount),
 }
 
 impl Change {
@@ -356,6 +396,7 @@ impl Change {
                 a.ids = rhe::unsettled(db)?.into_iter().map(|r| r.id).collect();
             }
             Self::Tax(a) if a.action == TaxAction::MarcarPagado => drop(a.date.get_or_insert(today)),
+            Self::Account(a) if a.action == AccountAction::Pase => drop(a.date.get_or_insert(today)),
             _ => {}
         }
         Ok(())
@@ -392,6 +433,7 @@ impl Change {
             Self::Receipt(a) => receipt(db, a),
             Self::Person(a) => person(db, a),
             Self::OwnAccounts(a) => own_accounts(db, a),
+            Self::Account(a) => account(db, a),
         }
     }
 }
@@ -454,6 +496,9 @@ fn headings(list: &[Movement]) -> Vec<String> {
 fn facts(db: &Db, m: &Movement) -> Result<Vec<(&'static str, String)>> {
     let names = reports::category_names(db)?;
     let text = |s: &Option<String>| s.clone().unwrap_or_else(|| "—".into());
+    let account = |id: &Option<String>| -> Result<String> {
+        id.as_deref().map_or(Ok("—".into()), |id| accounts::get(db, id).map(|a| a.name))
+    };
     let yes = |b: bool| if b { "sí" } else { "no" }.to_owned();
     let category = m.category_id.as_ref().and_then(|id| names.get(id)).cloned();
     let tags: Vec<_> = m.tags.iter().map(|t| t.name.as_str()).collect();
@@ -469,6 +514,9 @@ fn facts(db: &Db, m: &Movement) -> Result<Vec<(&'static str, String)>> {
         ("Revisado", yes(m.reviewed)),
         ("Tipo de cambio", m.fx_rate.map_or_else(|| "—".into(), FxRate::short)),
         ("Tipo", kind_name(m.kind).to_owned()),
+        ("Cuenta", account(&m.account_id)?),
+        ("Llegó a", account(&m.to_account_id)?),
+        ("Cuotas", m.installments.map_or_else(|| "—".into(), |n| n.to_string())),
     ])
 }
 
@@ -505,8 +553,13 @@ fn create_movement(db: &Db, a: &CreateMovement) -> Result<Effect> {
         tag_ids: tag_ids(db, &a.tags)?,
         occurred_at: Some(at),
         fx_rate: a.fx_rate,
+        account_id: a.account.as_deref().map(|n| accounts::find(db, n)).transpose()?.map(|a| a.id),
         ..NewMovement::new(a.kind, a.amount)
     })?;
+    let m = match a.installments {
+        Some(n) => movements::update(db, &m.id, Patch { installments: Some(Some(n)), ..Default::default() })?,
+        None => m,
+    };
     let shown = facts(db, &m)?;
     let lines = shown.into_iter().skip(1).filter(|(name, value)| {
         value != "—" && !matches!(*name, "Cuenta en los totales" | "Revisado" | "Tipo")
@@ -529,6 +582,11 @@ fn edit_movements(db: &Db, a: &EditMovements) -> Result<Effect> {
     let shown = before.iter().map(|m| facts(db, m)).collect::<Result<Vec<_>>>()?;
     let (add, remove) = (tag_ids(db, &a.add_tags)?, tag_ids(db, &a.remove_tags)?);
     let text = |s: &Option<String>| s.as_ref().map(|s| clean(Some(s)));
+    let account = |name: &Option<String>| -> Result<Option<Option<String>>> {
+        let named = |n: &String| if n.trim().is_empty() { Ok(None) } else { accounts::find(db, n).map(|a| Some(a.id)) };
+        name.as_ref().map(named).transpose()
+    };
+    let (account_id, to_account_id) = (account(&a.account)?, account(&a.to_account)?);
     for m in &before {
         // La hora se conserva si el día es el mismo.
         let day = a.date.filter(|d| *d != lima_date(m.occurred_at));
@@ -542,6 +600,9 @@ fn edit_movements(db: &Db, a: &EditMovements) -> Result<Effect> {
             fx_rate: a.fx_rate.map(Some),
             kind: a.kind,
             currency: a.currency,
+            account_id: account_id.clone(),
+            to_account_id: to_account_id.clone(),
+            installments: a.installments.map(Some),
             ..Default::default()
         })?;
     }
@@ -1354,4 +1415,98 @@ fn own_accounts(db: &Db, a: &ChangeOwnAccounts) -> Result<Effect> {
         lines.push(format!("Transferencias propias: {} → {}", text(&before), text(&exclusion::set_destinations(db, &new)?)));
     }
     edited("Cambiar cómo se reconocen tus cuentas propias".into(), lines)
+}
+
+fn account(db: &Db, a: &ChangeAccount) -> Result<Effect> {
+    use AccountAction as A;
+    // Lo que se debe se dice en positivo y se guarda en negativo.
+    let signed = |kind: AccountKind, v: Cents| if kind == AccountKind::Card { -v.abs() } else { v };
+    let says = |kind: AccountKind, currency: Currency, v: Cents| {
+        let verb = if kind == AccountKind::Card { "Debes" } else { "Tienes" };
+        format!("{verb} {}", format_money(currency, if kind == AccountKind::Card { v.abs() } else { v }))
+    };
+    let days = |closing: Option<u32>, due: Option<u32>| {
+        closing.zip(due).map(|(c, d)| format!("Cierra el {c} y se paga el {d}"))
+    };
+    if a.action == A::Crear {
+        let kind = need(&a.kind, "kind")?;
+        let base = accounts::Input::new(a.name.clone(), kind);
+        let currency = if kind == AccountKind::Bank { a.currency.or(base.currency) } else { None };
+        let input = accounts::Input {
+            currency,
+            provider: a.provider.clone(),
+            closing_day: a.closing_day,
+            due_day: a.due_day,
+            ..base
+        };
+        let main = a.currency.unwrap_or(Currency::Pen);
+        let balances: Vec<_> = a.balance.map(|b| (main, signed(kind, b))).into_iter().collect();
+        let made = accounts::create(db, &input, &balances)?;
+        let lines = [
+            made.provider.as_ref().map(|p| format!("Banco: {p}")),
+            a.balance.map(|b| says(kind, main, b)),
+            days(made.closing_day, made.due_day),
+        ];
+        let what = if made.is_card() { "la tarjeta" } else { "la cuenta" };
+        return Ok(Effect::new(format!("Crear {what} «{}»", made.name), lines.into_iter().flatten().collect()));
+    }
+    let found = accounts::find(db, &a.name)?;
+    let currency = a.currency.or(found.currency).unwrap_or(Currency::Pen);
+    match a.action {
+        A::Crear => unreachable!("ya se atendió"),
+        A::Editar => {
+            let input = accounts::Input {
+                name: a.new_name.clone().unwrap_or_else(|| found.name.clone()),
+                kind: a.kind.unwrap_or(found.kind),
+                currency: a.currency.or(found.currency),
+                provider: a.provider.clone().or_else(|| found.provider.clone()),
+                number: found.number.clone(),
+                closing_day: a.closing_day.or(found.closing_day),
+                due_day: a.due_day.or(found.due_day),
+            };
+            let now = accounts::update(db, &found.id, &input)?;
+            let shown = |x: &accounts::Account| {
+                let text = |s: Option<String>| s.unwrap_or_else(|| "—".into());
+                vec![
+                    ("Nombre", x.name.clone()),
+                    ("Banco", text(x.provider.clone())),
+                    ("Ciclo", text(days(x.closing_day, x.due_day))),
+                    ("Moneda", x.currency.map_or("Soles y dólares".into(), |c| c.code().to_owned())),
+                ]
+            };
+            edited(format!("Cambiar «{}»", found.name), differences(&shown(&found), &shown(&now)))
+        }
+        A::Eliminar => {
+            let filter = Filter { account: Some(movements::Pick::Is(found.id.clone())), ..Default::default() };
+            let n = movements::count(db, &filter)?;
+            accounts::delete(db, &found.id)?;
+            let lines = if n == 0 { vec![] } else { vec![format!("Sin cuenta desde ahora: {}", moves(n))] };
+            Ok(Effect { careful: true, ..Effect::new(format!("Eliminar la cuenta «{}»", found.name), lines) })
+        }
+        A::Saldo => {
+            let balance = need(&a.balance, "balance")?;
+            let at = accounts::moment(db, a.date);
+            accounts::check(db, &found.id, currency, at, signed(found.kind, balance), BalanceSource::Manual)?;
+            let mut lines = vec![says(found.kind, currency, balance), format!("Al {}", short_date(lima_date(at)))];
+            let same = |c: &accounts::Checked| c.currency == currency && c.at == at;
+            if let Some(gap) = accounts::history(db, &found.id)?.iter().find(|c| same(c)).and_then(|c| c.gap).filter(|g| *g != Cents::ZERO) {
+                lines.push(format!("No calza por {} con lo que tienes anotado", format_money(currency, gap.abs())));
+            }
+            Ok(Effect::new(format!("Anotar el saldo de «{}»", found.name), lines))
+        }
+        A::Pase => {
+            let (to, amount) = (accounts::find(db, &need(&a.to, "to")?)?, need(&a.amount, "amount")?);
+            let at = instant(db, a.date);
+            if lima_date(at) > db.today() {
+                return Err(Error::invalid("Esa fecha todavía no llega"));
+            }
+            accounts::transfer(db, &Transfer { from: found.id.clone(), to: to.id.clone(), currency, amount, at })?;
+            let title = if to.is_card() {
+                format!("Pagar {} de «{}»", format_money(currency, amount), to.name)
+            } else {
+                format!("Pasar {} a «{}»", format_money(currency, amount), to.name)
+            };
+            Ok(Effect::new(title, vec![format!("Desde: {}", found.name), format!("Fecha: {}", short_date(lima_date(at))), "No cuenta como gasto".into()]))
+        }
+    }
 }

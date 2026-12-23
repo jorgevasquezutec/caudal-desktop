@@ -146,6 +146,11 @@ pub struct Movement {
     pub fx_rate_date: Option<NaiveDate>,
     pub recurring_id: Option<String>,
     pub transfer_of: Option<String>,
+    pub account_id: Option<String>,
+    /// La cuenta propia a la que llegó, si fue un pase o el pago de una tarjeta.
+    pub to_account_id: Option<String>,
+    /// En cuántas cuotas se compró; `None` = una.
+    pub installments: Option<u32>,
 }
 
 impl Movement {

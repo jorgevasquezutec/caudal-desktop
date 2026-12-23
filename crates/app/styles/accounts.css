@@ -1,0 +1,136 @@
+.accounts__sums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm) var(--spacing-xxl);
+}
+
+.accounts__sums dt {
+  font-size: var(--font-size-caption);
+  color: var(--color-secondary-ink);
+}
+
+.accounts__sums dd {
+  font-size: var(--font-size-figure);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.accounts__brief-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-lg);
+  width: 100%;
+  padding: 5px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.accounts__brief-row:hover {
+  text-decoration: underline;
+}
+
+.accounts__brief-amount {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.accounts__notice {
+  color: var(--color-secondary-ink);
+}
+
+.accounts__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-md) var(--spacing-lg);
+}
+
+.accounts__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-xl);
+}
+
+.accounts__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.accounts__meta,
+.accounts__note {
+  font-size: var(--font-size-caption);
+  color: var(--color-secondary-ink);
+}
+
+.accounts__note strong {
+  color: var(--color-primary-ink);
+}
+
+.accounts__note-late strong {
+  color: var(--color-critical-text);
+}
+
+.accounts__balances {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.accounts__balance {
+  font-size: var(--font-size-title);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.accounts__balance-debt,
+.accounts__history-off {
+  color: var(--color-critical-text);
+}
+
+.accounts__gap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-sm) var(--spacing-md);
+  border-radius: var(--radius-sm);
+  background: var(--color-background);
+  font-size: var(--font-size-caption);
+}
+
+.accounts__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs) var(--spacing-md);
+}
+
+.accounts__detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+  padding-top: var(--spacing-sm);
+}
+
+.accounts__history,
+.accounts__brief {
+  list-style: none;
+}
+
+.accounts__history li {
+  display: grid;
+  grid-template-columns: 8em 8em minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--spacing-md);
+  padding: 4px 0;
+  font-size: var(--font-size-caption);
+}
+
+.accounts__history-amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

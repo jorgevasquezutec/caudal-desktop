@@ -117,6 +117,8 @@ fn un_estado_de_ahorros_se_revisa_antes_de_agregarlo() {
     // La segunda vez no duplica.
     app.click("Elegir archivos").see("Todo lo de este estado ya está en Caudal");
     assert_eq!(total(&app.db()), 3);
+    // La cuenta se crea sola, con el saldo que imprime el banco.
+    app.go("cuentas").see("Interbank ··7890").see("de tu estado de cuenta").dont_see("por explicar");
 }
 
 #[test]

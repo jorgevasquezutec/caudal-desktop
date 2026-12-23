@@ -37,6 +37,7 @@ pub fn filter_of(q: &MovementsQuery, current: Period) -> Filter {
     f.category = q.category.clone();
     f.tag = q.tag.clone();
     f.provider = q.provider.clone();
+    f.account = q.account.clone();
     f.excluded = q.excluded;
     f.query = Some(q.search.trim().to_owned()).filter(|s| !s.is_empty());
     f
@@ -49,7 +50,7 @@ pub fn apply_bulk(app: App, ids: &[String], change: &Bulk, done: impl Into<Strin
     };
     let mut text = done.into();
     if !skipped.is_empty() {
-        text += &format!(" ({} no cambiaron: la categoría es de otro tipo)", skipped.len());
+        text += &format!(" ({} no cambiaron: son de otro tipo o de otra moneda)", skipped.len());
     }
     app.notify_action(text, "Deshacer", move || {
         app.write(|db| undo.apply(db));
@@ -108,6 +109,7 @@ pub fn Movements(query: MovementsQuery) -> Element {
         || query.category.is_some()
         || query.tag.is_some()
         || query.provider.is_some()
+        || query.account.is_some()
         || query.excluded.is_some()
         || !query.search.trim().is_empty();
     let month = match range {

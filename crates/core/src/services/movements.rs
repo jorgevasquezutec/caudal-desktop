@@ -7,7 +7,7 @@ use crate::models::{
     date_column, instant_column, ExclusionReason, Movement, MovementKind, MovementSource, Tag,
 };
 use crate::money::{Cents, Currency, FxRate};
-use crate::services::{categories, exclusion, fx, receivables, repeated, rules, tags};
+use crate::services::{accounts, categories, exclusion, fx, receivables, repeated, rules, tags};
 use crate::text::{clean, fold, join_present};
 use crate::Db;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -41,6 +41,9 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Movement> {
         },
         recurring_id: r.get("recurring_id")?,
         transfer_of: r.get("transfer_of")?,
+        account_id: r.get("account_id")?,
+        to_account_id: r.get("to_account_id")?,
+        installments: r.get("installments")?,
     })
 }
 
@@ -62,6 +65,8 @@ pub struct Filter {
     pub category: Option<Pick>,
     pub tag: Option<Pick>,
     pub provider: Option<Pick>,
+    /// Los de una cuenta propia, y lo que llegó a ella.
+    pub account: Option<Pick>,
     /// `Some(true)` solo los no contabilizables; `Some(false)` solo los que cuentan.
     pub excluded: Option<bool>,
     pub reviewed: Option<bool>,
@@ -113,6 +118,14 @@ impl Filter {
         match &self.provider {
             Some(Pick::None) => cond.push("provider is null".into()),
             Some(Pick::Is(p)) => cond.push(format!("provider = {}", arg(p.clone().into()))),
+            None => {}
+        }
+        match &self.account {
+            Some(Pick::None) => cond.push("account_id is null".into()),
+            Some(Pick::Is(id)) => {
+                let id = arg(id.clone().into());
+                cond.push(format!("(account_id = {id} or to_account_id = {id})"));
+            }
             None => {}
         }
         match &self.tag {
@@ -207,6 +220,8 @@ pub struct NewMovement {
     pub document: Option<(String, i64)>,
     pub statement: Option<(String, i64)>,
     pub recurring: Option<(String, dates::Period)>,
+    /// `None` = la que corresponda por su banco.
+    pub account_id: Option<String>,
 }
 
 impl NewMovement {
@@ -226,6 +241,7 @@ impl NewMovement {
             document: None,
             statement: None,
             recurring: None,
+            account_id: None,
         }
     }
     pub fn expense(amount: Cents) -> Self {
@@ -321,6 +337,10 @@ pub fn insert(db: &Db, new: NewMovement) -> Result<Option<String>> {
         }
         tags::attach(db, &id, &new.tag_ids)?;
         rules::auto_tag(db, &id, text.as_deref())?;
+        if new.account_id.is_some() {
+            accounts::assign(db, &get(db, &id)?, new.account_id.as_deref())?;
+        }
+        accounts::place(db, Some(&id))?;
         if excluded == Some(ExclusionReason::OwnTransfer) && new.kind == MovementKind::Expense {
             exclusion::create_mirrors(db, Some(std::slice::from_ref(&id)))?;
         }
@@ -348,6 +368,10 @@ pub struct Patch {
     pub fx_rate: Option<Option<FxRate>>,
     pub kind: Option<MovementKind>,
     pub currency: Option<Currency>,
+    pub account_id: Option<Option<String>>,
+    /// A qué cuenta propia llegó. Con una, deja de contar como gasto.
+    pub to_account_id: Option<Option<String>>,
+    pub installments: Option<Option<u32>>,
 }
 
 /// Lo que ata a un movimiento a otra cosa que dejaría de cuadrar si cambiara de
@@ -436,6 +460,27 @@ pub fn update(db: &Db, id: &str, patch: Patch) -> Result<Movement> {
         if let Some(excluded) = patch.excluded {
             set_excluded(db, &current, excluded)?;
         }
+        if let Some(n) = patch.installments {
+            let n = n.filter(|n| *n > 1);
+            if n.is_some_and(|n| n > 60) {
+                return Err(Error::invalid("Las cuotas van de 1 a 60"));
+            }
+            c.execute("update movements set installments = ?1 where id = ?2", params![n, id])?;
+        }
+        // Con otro banco u otra moneda, la cuenta de antes ya no es la suya.
+        let moved = other_currency || patch.provider.as_ref().is_some_and(|p| clean(p.as_deref()) != current.provider);
+        if moved {
+            c.execute("update movements set account_id = null, to_account_id = null where id = ?1", [id])?;
+        }
+        if let Some(account) = &patch.account_id {
+            accounts::assign(db, &get(db, id)?, account.as_deref())?;
+        }
+        if let Some(account) = &patch.to_account_id {
+            accounts::send_to(db, &get(db, id)?, account.as_deref())?;
+        }
+        if moved || patch.excluded.is_some() {
+            accounts::place(db, Some(id))?;
+        }
         get(db, id)
     })
 }
@@ -469,7 +514,7 @@ fn set_excluded(db: &Db, m: &Movement, excluded: bool) -> Result<()> {
         receivables::movement_excluded(db, &m.id)?;
     } else {
         db.conn.execute(
-            "update movements set excluded_at = null, excluded_reason = null, reincluded_at = ?1,
+            "update movements set excluded_at = null, excluded_reason = null, reincluded_at = ?1, to_account_id = null,
                                   reviewed_at = coalesce(reviewed_at, ?1) where id = ?2",
             [&now, &m.id],
         )?;
@@ -486,9 +531,11 @@ pub struct Bulk {
     pub remove_tag_ids: Vec<String>,
     pub excluded: Option<bool>,
     pub reviewed: Option<bool>,
+    pub account_id: Option<String>,
 }
 
-/// Todo o nada. Devuelve los que no cambiaron de categoría por ser del otro tipo.
+/// Todo o nada. Devuelve los que no cambiaron: la categoría es del otro tipo, o la
+/// cuenta es de otra moneda.
 pub fn bulk(db: &Db, ids: &[String], change: &Bulk) -> Result<Vec<String>> {
     if ids.is_empty() || ids.len() > MAX_BULK {
         return Err(Error::invalid(format!("Elige entre 1 y {MAX_BULK} movimientos")));
@@ -499,6 +546,7 @@ pub fn bulk(db: &Db, ids: &[String], change: &Bulk) -> Result<Vec<String>> {
             Some(Some(id)) => Some(categories::get(db, id)?.kind),
             _ => None,
         };
+        let account = change.account_id.as_deref().map(|id| accounts::get(db, id)).transpose()?;
         let mut skipped = vec![];
         for id in ids {
             // Un espejo puede haberse borrado al reincluir su salida en este mismo lote.
@@ -516,6 +564,14 @@ pub fn bulk(db: &Db, ids: &[String], change: &Bulk) -> Result<Vec<String>> {
             }
             if let Some(excluded) = change.excluded {
                 set_excluded(db, &m, excluded)?;
+                accounts::place(db, Some(id))?;
+            }
+            match &account {
+                Some(a) if a.holds(m.currency) && m.to_account_id.as_ref() != Some(&a.id) => {
+                    accounts::assign(db, &m, Some(&a.id))?;
+                }
+                Some(_) => skipped.push(id.clone()),
+                None => {}
             }
             tags::attach(db, id, &change.add_tag_ids)?;
             tags::detach(db, id, &change.remove_tag_ids)?;

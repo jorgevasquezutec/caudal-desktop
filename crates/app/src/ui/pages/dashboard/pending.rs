@@ -7,6 +7,7 @@ use crate::ui::state::{use_app, Route};
 use caudal_core::dates::{short_date, Period};
 use caudal_core::models::MovementKind;
 use caudal_core::money::{format_money, Currency};
+use caudal_core::services::accounts::{self, Account, Bill};
 use caudal_core::services::insights::{self, short_name, TaxDue, UpcomingCollection, UpcomingRecurring, UPCOMING_DAYS};
 use caudal_core::services::repeated;
 use chrono::{Datelike, NaiveDate};
@@ -31,7 +32,8 @@ pub fn Pending() -> Element {
     let collections = app.read(insights::upcoming_collections)?;
     let recurring = app.read(insights::upcoming_recurring)?;
     let copy = app.read(copies::late)?;
-    let upcoming = tax.is_some() || !collections.is_empty() || !recurring.is_empty();
+    let cards = app.read(|db| accounts::dues(db, UPCOMING_DAYS))?;
+    let upcoming = tax.is_some() || !collections.is_empty() || !recurring.is_empty() || !cards.is_empty();
     if to_review == 0 && owed.is_empty() && copy.is_none() && !upcoming {
         return rsx! {};
     }
@@ -74,16 +76,19 @@ pub fn Pending() -> Element {
                 }
             }
             if upcoming {
-                Upcoming { tax, collections, recurring }
+                Upcoming { tax, collections, recurring, cards }
             }
         }
     }
 }
 
+type CardDue = (Account, Currency, Bill);
+
 enum Next {
     Tax(TaxDue),
     Collection(UpcomingCollection),
     Recurring(UpcomingRecurring),
+    Card(CardDue),
 }
 
 impl Next {
@@ -92,17 +97,24 @@ impl Next {
             Self::Tax(t) => t.date,
             Self::Collection(c) => c.date,
             Self::Recurring(r) => r.date,
+            Self::Card((_, _, bill)) => bill.due_on,
         }
     }
 }
 
 #[component]
-fn Upcoming(tax: Option<TaxDue>, collections: Vec<UpcomingCollection>, recurring: Vec<UpcomingRecurring>) -> Element {
+fn Upcoming(
+    tax: Option<TaxDue>,
+    collections: Vec<UpcomingCollection>,
+    recurring: Vec<UpcomingRecurring>,
+    cards: Vec<CardDue>,
+) -> Element {
     let app = use_app();
     let today = app.read(|db| Ok(db.today()))?;
     let mut list: Vec<Next> = tax.into_iter().map(Next::Tax).collect();
     list.extend(collections.into_iter().map(Next::Collection));
     list.extend(recurring.into_iter().map(Next::Recurring));
+    list.extend(cards.into_iter().map(Next::Card));
     list.sort_by_key(Next::date);
     rsx! {
         section { aria_labelledby: "lo-que-viene",
@@ -112,6 +124,7 @@ fn Upcoming(tax: Option<TaxDue>, collections: Vec<UpcomingCollection>, recurring
                     match next {
                         Next::Tax(tax) => rsx! { TaxRow { key: "{tax.period}", tax, today } },
                         Next::Collection(c) => rsx! { CollectionRow { key: "{c.installment_id}", collection: c, today } },
+                        Next::Card(due) => rsx! { CardRow { key: "{due.0.id}{due.1.code()}", due, today } },
                         Next::Recurring(r) => rsx! { RecurringRow { key: "{r.recurring.id}-{r.date}", next: r, today } },
                     }
                 }
@@ -134,6 +147,26 @@ fn CollectionRow(collection: UpcomingCollection, today: NaiveDate) -> Element {
                 }
                 span { class: "upcoming__text", "Cobro: {short_name(&c.counterparty)}" }
                 span { class: "upcoming__income", "{format_money(c.currency, c.remaining)}" }
+            }
+        }
+    }
+}
+
+#[component]
+fn CardRow(due: CardDue, today: NaiveDate) -> Element {
+    let app = use_app();
+    let (card, currency, bill) = due;
+    let on = day_month(bill.due_on, today);
+    rsx! {
+        li {
+            button { r#type: "button", class: "upcoming__link-row", onclick: move |_| app.go(Route::Accounts),
+                if bill.due_on < today {
+                    span { class: "upcoming__overdue", "venció {on}" }
+                } else {
+                    span { class: "upcoming__date", "{on}" }
+                }
+                span { class: "upcoming__text", "Pagar tarjeta {card.name}" }
+                span { class: "upcoming__amount", "{format_money(currency, bill.amount)}" }
             }
         }
     }

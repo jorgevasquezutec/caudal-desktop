@@ -270,6 +270,7 @@ fn Sidebar() -> Element {
                 p { class: "sidebar__group-label", "Tu plata" }
                 Item { route: Route::Movements(MovementsQuery::default()), label: "Movimientos", icon: "M3 5h.01M7 5h10M3 10h.01M7 10h10M3 15h.01M7 15h10" }
                 Item { route: Route::Review, label: "Por revisar", icon: "M3 10.5l3.5 3.5L14 6.5M10.5 14L17.5 7", count: pending, what: "por revisar" }
+                Item { route: Route::Accounts, label: "Cuentas", icon: "M3 6h14v9.5H3zM3 9h14M6 12.5h3" }
                 Item { route: Route::Receivables, label: "Por cobrar", icon: "M10 3v9M6.5 8.8L10 12.3l3.5-3.5M3.5 13v3a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-3", count: owed, what: "por cobrar" }
                 Item { route: Route::People, label: "Personas", icon: "M7.5 9.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2.5 16.5a5 5 0 0 1 10 0M13 4a3 3 0 0 1 0 5.2M14.5 12a5 5 0 0 1 3 4.5" }
                 Item { route: Route::Recurring, label: "Recurrentes", icon: "M15.5 8.5A6 6 0 0 0 4.6 7M4.3 3.8v3.4h3.4M4.5 11.5A6 6 0 0 0 15.4 13M15.7 16.2v-3.4h-3.4" }
@@ -292,6 +293,7 @@ fn section(route: &Route) -> &'static str {
         Route::Dashboard => "resumen",
         Route::Movements(_) => "movimientos",
         Route::Review => "por-revisar",
+        Route::Accounts => "cuentas",
         Route::People => "personas",
         Route::Receivables => "por-cobrar",
         Route::Allocations => "apartados",

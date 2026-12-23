@@ -21,7 +21,7 @@ const VIEW: [Entry; 4] = [
     ("mes-siguiente", "Mes siguiente", Some((NONE, Code::BracketRight))),
     ("este-mes", "Este mes", Some((NONE, Code::KeyT))),
 ];
-const GO: [Entry; 12] = [
+const GO: [Entry; 13] = [
     ("resumen", "Resumen", Some((NONE, Code::Digit1))),
     ("asistente", "Asistente IA", Some((NONE, Code::Digit2))),
     ("movimientos", "Movimientos", Some((NONE, Code::Digit3))),
@@ -34,6 +34,7 @@ const GO: [Entry; 12] = [
     ("deducciones", "Deducción 3 UIT", None),
     ("conexiones", "Conexiones", None),
     ("reglas", "Categorías y reglas", None),
+    ("cuentas", "Cuentas", Some((NONE, Code::Digit0))),
 ];
 
 /// Qué pide cada entrada del menú.
@@ -52,6 +53,7 @@ pub fn command(id: &str) -> Option<Command> {
         "movimientos" => Command::Go(Route::Movements(MovementsQuery::default())),
         "por-revisar" => Command::Go(Route::Review),
         "por-cobrar" => Command::Go(Route::Receivables),
+        "cuentas" => Command::Go(Route::Accounts),
         "personas" => Command::Go(Route::People),
         "apartados" => Command::Go(Route::Allocations),
         "recurrentes" => Command::Go(Route::Recurring),

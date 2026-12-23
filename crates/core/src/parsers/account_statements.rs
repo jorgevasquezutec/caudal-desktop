@@ -8,7 +8,7 @@
 use super::email_text::cents;
 use super::spanish_dates::{month_by_abbrev, number};
 use super::{re, AccountBank, AccountStatement, StatementLine};
-use crate::money::Cents;
+use crate::money::{Cents, Currency};
 use chrono::{Datelike, NaiveDate};
 
 /// Reconoce el banco y lee el estado. `None` = no es uno que conozcamos.
@@ -30,8 +30,6 @@ pub fn parse_account_statement(text: &str) -> Option<Result<AccountStatement, St
 
 /// Lo que el banco imprime y las líneas leídas deben explicar.
 struct Printed {
-    opening: Cents,
-    closing: Cents,
     debits: Cents,
     credits: Cents,
 }
@@ -47,7 +45,7 @@ fn check_balance(s: AccountStatement, printed: Printed) -> Result<AccountStateme
             "No se pudieron leer todas las líneas del estado {bank}: los totales no coinciden con los del PDF"
         ));
     }
-    if printed.opening + credits - debits != printed.closing {
+    if s.opening + credits - debits != s.closing {
         return Err(format!("El estado {bank} no cuadra: saldo inicial + abonos - cargos ≠ saldo final"));
     }
     Ok(s)
@@ -127,11 +125,14 @@ fn parse_bcp(text: &str) -> Result<AccountStatement, String> {
     let statement = AccountStatement {
         bank: AccountBank::Bcp,
         account: account.as_str().to_owned(),
+        currency: Currency::Pen,
         period_start: start,
         period_end: end,
+        opening,
+        closing,
         lines,
     };
-    check_balance(statement, Printed { opening, closing, debits, credits })
+    check_balance(statement, Printed { debits, credits })
 }
 
 // Interbank: "ESTADO DE CUENTA ... AHORRO SUELDO SOLES" -------------------------
@@ -157,8 +158,6 @@ fn parse_interbank(text: &str) -> Result<AccountStatement, String> {
     .captures(footer)
     .ok_or(NO_BALANCE)?;
     let printed = Printed {
-        opening: cents(&opening[1]).ok_or(NO_BALANCE)?,
-        closing: cents(&totals[5]).ok_or(NO_BALANCE)?,
         debits: cents(&totals[4]).ok_or(NO_BALANCE)?,
         credits: cents(&totals[3]).ok_or(NO_BALANCE)?,
     };
@@ -190,8 +189,11 @@ fn parse_interbank(text: &str) -> Result<AccountStatement, String> {
     let statement = AccountStatement {
         bank: AccountBank::Interbank,
         account: account.as_str().to_owned(),
+        currency: Currency::Pen,
         period_start: first.unwrap_or(period_end),
         period_end,
+        opening: cents(&opening[1]).ok_or(NO_BALANCE)?,
+        closing: cents(&totals[5]).ok_or(NO_BALANCE)?,
         lines,
     };
     check_balance(statement, printed)

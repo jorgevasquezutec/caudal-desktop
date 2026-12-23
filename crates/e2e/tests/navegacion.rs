@@ -48,7 +48,7 @@ fn el_menu_hace_lo_que_dice() {
     app.see(&last).menu("este-mes").dont_see(&last);
 
     // Se puede anotar algo desde cualquier pantalla, sin salir de ella.
-    app.menu("personas").see("A quién le envías dinero").menu("nuevo").see("Nuevo movimiento").see("Banco o cuenta");
+    app.menu("personas").see("A quién le envías dinero").menu("nuevo").see("Nuevo movimiento").see("Banco");
     // Con un formulario abierto, el menú no cambia lo de atrás.
     app.menu("ajustes").fill("Monto", "12").fill("Comercio", "KIOSKO").click("Guardar").see("Movimiento guardado");
     app.wait("sigue en Personas", "document.querySelector('h1').textContent === 'Personas'");

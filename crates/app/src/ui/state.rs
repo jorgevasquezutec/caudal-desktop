@@ -23,6 +23,7 @@ pub enum Route {
     Dashboard,
     Movements(MovementsQuery),
     Review,
+    Accounts,
     People,
     Receivables,
     Allocations,
@@ -46,6 +47,7 @@ pub struct MovementsQuery {
     pub category: Option<Pick>,
     pub tag: Option<Pick>,
     pub provider: Option<Pick>,
+    pub account: Option<Pick>,
     pub excluded: Option<bool>,
     pub search: String,
 }

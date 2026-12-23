@@ -113,6 +113,7 @@ fn step(tool: &str) -> &'static str {
         "tendencias" => "Revisando tendencias…",
         "gasto_por_categoria" => "Sumando por categoría…",
         "apartados" => "Consultando apartados…",
+        "cuentas" => "Revisando tus cuentas…",
         "por_cobrar" => "Consultando lo que te deben…",
         "impuestos" => "Revisando impuestos…",
         "personas" => "Consultando personas…",

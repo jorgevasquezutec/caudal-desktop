@@ -116,6 +116,7 @@ pub fn Dashboard() -> Element {
                                     previous: cumulative_by_day(&previous, currency, before, before.days()),
                                 }
                                 pending::Pending {}
+                                super::accounts::AccountsCard {}
                                 changes::CategoryChanges { currency, period, running }
                                 changes::TopMerchants { currency, period, merchants: top_merchants(&items, currency, 5) }
                                 if let Some(flow) = money_flow(totals) {
@@ -127,6 +128,7 @@ pub fn Dashboard() -> Element {
                         }
                     } else {
                         pending::Pending {}
+                        super::accounts::AccountsCard {}
                     }
                     for (i, (&currency, totals)) in summary.currencies.iter().enumerate() {
                         // La segunda moneda es ocasional: empieza plegada.
@@ -148,6 +150,7 @@ pub fn Dashboard() -> Element {
                     }
                 } else {
                     pending::Pending {}
+                    super::accounts::AccountsCard {}
                     div { class: "dashboard__wide",
                         Card {
                             if month == Some(current) {
