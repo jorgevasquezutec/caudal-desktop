@@ -18,6 +18,7 @@ pub mod people;
 pub mod proposals;
 pub mod receivables;
 pub mod recurring;
+pub mod repeated;
 pub mod reports;
 pub mod rhe;
 pub mod rhe_table;

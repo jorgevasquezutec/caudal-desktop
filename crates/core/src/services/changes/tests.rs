@@ -236,6 +236,20 @@ fn corrige_uno_que_sigue_por_confirmar() {
 }
 
 #[test]
+fn lo_hecho_en_una_pantalla_tambien_se_deshace() {
+    let db = db();
+    let m = movements::create(&db, NewMovement::expense(Cents(1_000))).unwrap();
+    let before = dump(&db);
+    assert!(undoable(&db, || movements::delete(&db, "otro")).is_err());
+    assert_eq!(dump(&db), before);
+    let ((), undo) = undoable(&db, || movements::delete(&db, &m.id)).unwrap();
+    assert!(movements::get(&db, &m.id).is_err());
+    undo.apply(&db).unwrap();
+    assert_eq!(dump(&db), before);
+    assert!(undo.apply(&db).is_err(), "una sola vez");
+}
+
+#[test]
 fn avisa_si_dos_por_confirmar_parecen_el_mismo() {
     let db = db();
     let spend = |amount: i64, who: &str| {

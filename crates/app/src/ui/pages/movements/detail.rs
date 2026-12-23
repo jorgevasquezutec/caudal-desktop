@@ -8,7 +8,7 @@ use caudal_core::dates::{lima_date, lima_time};
 use caudal_core::models::{Movement, MovementKind};
 use caudal_core::money::{format_money, Currency};
 use caudal_core::services::movements::{self, Patch};
-use caudal_core::services::{attachments, receivables};
+use caudal_core::services::{attachments, changes, receivables};
 use chrono::NaiveDate;
 use dioxus::prelude::*;
 
@@ -143,12 +143,15 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
                     let id = removed.clone();
                     app.ask("¿Eliminar este movimiento?", question.clone(), "Eliminar", move || {
                         let deleted = app.write(|db| {
-                            movements::delete(db, &id)?;
-                            attachments::sweep(db, &app.data_dir())
+                            let (_, undo) = changes::undoable(db, || movements::delete(db, &id))?;
+                            attachments::sweep(db, &app.data_dir())?;
+                            Ok(undo)
                         });
-                        if deleted.is_some() {
+                        if let Some(undo) = deleted {
                             onclose.call(());
-                            app.notify("Movimiento eliminado");
+                            app.notify_action("Movimiento eliminado", "Deshacer", move || {
+                                app.write(|db| undo.apply(db));
+                            });
                         }
                     });
                 },

@@ -7,7 +7,7 @@ use crate::models::{
     date_column, instant_column, ExclusionReason, Movement, MovementKind, MovementSource, Tag,
 };
 use crate::money::{Cents, Currency, FxRate};
-use crate::services::{categories, exclusion, fx, receivables, rules, tags};
+use crate::services::{categories, exclusion, fx, receivables, repeated, rules, tags};
 use crate::text::{clean, fold, join_present};
 use crate::Db;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -324,7 +324,9 @@ pub fn insert(db: &Db, new: NewMovement) -> Result<Option<String>> {
         if excluded == Some(ExclusionReason::OwnTransfer) && new.kind == MovementKind::Expense {
             exclusion::create_mirrors(db, Some(std::slice::from_ref(&id)))?;
         }
-        Ok(Some(id))
+        // El recurrente y el aviso del banco del mismo pago son uno solo.
+        let may_repeat = excluded.is_none() && (new.document.is_some() || new.statement.is_some() || new.recurring.is_some());
+        Ok(Some(if may_repeat { repeated::settle(db, &id)? } else { id }))
     })
 }
 

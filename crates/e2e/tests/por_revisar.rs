@@ -201,3 +201,30 @@ fn con_teclado_el_foco_pasa_a_la_siguiente() {
     let row = app.js("return document.activeElement.closest('.review__row')?.innerText ?? ''");
     assert!(row.as_str().unwrap_or_default().contains("DOS"), "el foco quedó en {row:?}");
 }
+
+#[test]
+fn un_pago_anotado_a_mano_y_el_aviso_del_banco_se_juntan() {
+    let mut app = open(|db| {
+        let mine = NewMovement { counterparty: Some("Almuerzo con Ana".into()), ..NewMovement::expense(Cents(4_200)) };
+        movements::create(db, mine).unwrap();
+        db.conn
+            .execute(
+                "insert into documents (id, source, external_id, content_type, received_at, status, created_at)
+                 values ('d', 'email', 'd', 'text/html', '2026-01-01T00:00:00.000Z', 'done', '2026-01-01T00:00:00.000Z')",
+                [],
+            )
+            .unwrap();
+        let mut bank = NewMovement::expense(Cents(4_200));
+        bank.source = MovementSource::Email;
+        bank.counterparty = Some("REST EL RINCON".into());
+        bank.provider = Some("BCP".into());
+        bank.document = Some(("d".into(), 0));
+        movements::create(db, bank).unwrap();
+        spent(db, 900, "BODEGA", 5);
+    });
+    app.see("Puede que ya lo tengas: «Almuerzo con Ana»").see("Por revisar (2)");
+    app.click("Es el mismo").see("«Almuerzo con Ana» quedó una sola vez.").see("Por revisar (1)");
+    assert_eq!(all(&app.db()).len(), 2);
+    app.click("Deshacer").see("Por revisar (2)").see("Puede que ya lo tengas");
+    assert_eq!(all(&app.db()).len(), 3);
+}

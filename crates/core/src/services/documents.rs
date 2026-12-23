@@ -10,6 +10,7 @@ use crate::models::{instant_column, text_enum, MovementKind, MovementSource};
 use crate::parsers::{self, Outcome, ParsedMovement, ParserDeps, RawEmail, UserIgnoreRule};
 use crate::services::movements::{self, NewMovement};
 use crate::services::{donation_receipts, fx};
+use crate::text::same_merchant;
 use crate::Db;
 use chrono::{DateTime, Utc};
 use rusqlite::{params, OptionalExtension, Row};
@@ -206,15 +207,6 @@ pub struct Ingested {
 
 const DUPLICATE_RULE: &str = "duplicado-de-otro-correo";
 const DUPLICATE_WINDOW_SECS: i64 = 120;
-
-/// "Panaderia Los Al" y "PANADERIA LOS ALISOS E" son el mismo comercio cortado distinto.
-fn same_merchant(a: Option<&str>, b: Option<&str>) -> bool {
-    let norm = |s: Option<&str>| -> String {
-        s.unwrap_or_default().to_lowercase().chars().filter(char::is_ascii_alphanumeric).collect()
-    };
-    let (a, b) = (norm(a), norm(b));
-    a.len() >= 4 && b.len() >= 4 && (a.starts_with(&b) || b.starts_with(&a))
-}
 
 /// Una compra puede avisar con dos correos distintos ("Constancia de pago" y
 /// "realizaste un consumo"). El asunto distinto es lo que separa eso de dos

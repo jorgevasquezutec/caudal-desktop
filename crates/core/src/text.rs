@@ -13,6 +13,15 @@ pub fn fold(text: &str) -> String {
     strip_accents(text).to_lowercase()
 }
 
+/// "Panaderia Los Al" y "PANADERIA LOS ALISOS E" son el mismo comercio cortado distinto.
+pub fn same_merchant(a: Option<&str>, b: Option<&str>) -> bool {
+    let norm = |s: Option<&str>| -> String {
+        s.unwrap_or_default().to_lowercase().chars().filter(char::is_ascii_alphanumeric).collect()
+    };
+    let (a, b) = (norm(a), norm(b));
+    a.len() >= 4 && b.len() >= 4 && (a.starts_with(&b) || b.starts_with(&a))
+}
+
 /// Une los textos presentes con un espacio; `None` si no queda nada.
 pub fn join_present(parts: &[Option<&str>]) -> Option<String> {
     let joined = parts

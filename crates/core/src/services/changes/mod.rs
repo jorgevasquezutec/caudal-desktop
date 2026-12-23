@@ -206,6 +206,27 @@ pub fn undo(db: &Db, turn: &str) -> Result<usize> {
     })
 }
 
+/// Cómo dejar todo como estaba después de algo que se hizo en una pantalla.
+#[derive(Debug, Clone)]
+pub struct Undo(Vec<RowChange>);
+
+/// Hace `f` anotando lo que cambia, o nada si falla.
+pub fn undoable<T>(db: &Db, f: impl FnOnce() -> Result<T>) -> Result<(T, Undo)> {
+    db.tx(|| {
+        let recorder = Recorder::start(db)?;
+        let value = f()?;
+        let undo = Undo(recorder.take()?);
+        recorder.finish()?;
+        Ok((value, undo))
+    })
+}
+
+impl Undo {
+    pub fn apply(&self, db: &Db) -> Result<()> {
+        record::revert(db, &self.0)
+    }
+}
+
 /// Al abrir la app: lo que quedó sin confirmar en otra sesión ya no vale, y lo
 /// antiguo no se guarda para siempre.
 pub fn tidy(db: &Db) -> Result<()> {

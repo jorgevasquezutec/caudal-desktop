@@ -305,3 +305,11 @@
 .review__no-category {
   color: var(--color-muted-ink);
 }
+
+.review__same {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs) var(--spacing-md);
+  font-size: var(--font-size-caption);
+  color: var(--color-cat-3-text);
+}
