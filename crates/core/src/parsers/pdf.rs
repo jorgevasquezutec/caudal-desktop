@@ -60,11 +60,18 @@ impl<F: Fn(&str) -> Option<String>> ParserDeps for SystemDeps<F> {
     }
 }
 
-/// Busca en PATH y en los lugares habituales: una app abierta desde Finder no
-/// hereda el PATH de la shell.
+/// El que viene con la app; si no, el del PATH o el de los lugares habituales: una
+/// app abierta desde Finder no hereda el PATH de la shell.
 fn find_pdftotext() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    find_in(std::env::split_paths(&path).chain(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from)))
+    let program = std::env::current_exe().and_then(|p| p.canonicalize()).unwrap_or_default();
+    find_in(bundled(&program).into_iter().chain(std::env::split_paths(&path)).chain(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from)))
+}
+
+/// En `Caudal.app`, los programas de apoyo van en `Contents/Helpers`.
+fn bundled(program: &Path) -> Option<PathBuf> {
+    let folder = program.parent()?;
+    folder.ends_with("Contents/MacOS").then(|| folder.with_file_name("Helpers"))
 }
 
 fn find_in(dirs: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
@@ -343,5 +350,12 @@ mod tests {
             let (_dir, program) = fake("head -c 400000 /dev/zero >&2; echo listo");
             assert_eq!(extract(Some(&program), b"x", &[], None, TIMEOUT).unwrap(), "listo\n");
         }
+    }
+
+    #[test]
+    fn la_app_usa_primero_el_que_trae() {
+        let inside = bundled(Path::new("/Applications/Caudal.app/Contents/MacOS/caudal"));
+        assert_eq!(inside, Some(PathBuf::from("/Applications/Caudal.app/Contents/Helpers")));
+        assert_eq!(bundled(Path::new("/usr/bin/caudal")), None);
     }
 }

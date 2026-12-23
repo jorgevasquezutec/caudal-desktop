@@ -4,6 +4,7 @@
 //! que entendió. Guardar es trabajo de `services::ingest`.
 
 mod account_statements;
+pub mod bank_table;
 mod bbva;
 mod bcp;
 mod card_statements;
@@ -98,19 +99,34 @@ pub struct ParsedReceipt {
     pub lines: Vec<ReceiptLine>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AccountBank {
-    #[serde(rename = "BCP")]
     Bcp,
     Interbank,
+    /// De otro banco solo se lee su tabla.
+    Other(String),
 }
 
 impl AccountBank {
-    pub fn name(self) -> &'static str {
+    pub fn new(name: &str) -> Self {
+        match crate::text::fold(name).as_str() {
+            "bcp" => Self::Bcp,
+            "interbank" => Self::Interbank,
+            _ => Self::Other(name.trim().to_owned()),
+        }
+    }
+    pub fn name(&self) -> &str {
         match self {
             Self::Bcp => "BCP",
             Self::Interbank => "Interbank",
+            Self::Other(name) => name,
         }
+    }
+}
+
+impl Serialize for AccountBank {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.name())
     }
 }
 
@@ -129,10 +145,15 @@ pub struct AccountStatement {
     pub currency: Currency,
     pub period_start: NaiveDate,
     pub period_end: NaiveDate,
-    /// Lo que había antes de la primera línea y después de la última.
-    pub opening: Cents,
-    pub closing: Cents,
+    /// Lo que había antes de la primera línea y después de la última. Una tabla
+    /// puede no decirlo.
+    pub balance: Option<(Cents, Cents)>,
     pub lines: Vec<StatementLine>,
+    /// Viene de una tabla que la persona exportó: no es un mes cerrado, y dos
+    /// pueden traer los mismos días.
+    pub table: bool,
+    /// La cuenta de Caudal que eligió la persona.
+    pub account_id: Option<String>,
 }
 
 impl AccountStatement {

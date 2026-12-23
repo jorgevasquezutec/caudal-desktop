@@ -1,0 +1,24 @@
+.sheet__form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--spacing-sm);
+}
+
+.sheet__form > .button__link {
+  align-self: flex-start;
+}
+
+.sheet__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  align-items: end;
+  gap: var(--spacing-sm) var(--spacing-md);
+}
+
+.sheet__skipped {
+  list-style: none;
+  font-size: var(--font-size-caption);
+  color: var(--color-secondary-ink);
+  overflow-wrap: anywhere;
+}

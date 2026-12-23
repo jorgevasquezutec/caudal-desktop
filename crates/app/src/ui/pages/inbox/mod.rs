@@ -5,6 +5,7 @@ mod documents;
 mod files;
 mod mail;
 mod proposals;
+mod sheet;
 
 use crate::ui::kit::Screen;
 use dioxus::prelude::*;

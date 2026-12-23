@@ -6,6 +6,7 @@ mod flow;
 mod pace;
 mod pending;
 mod trends;
+mod welcome;
 
 use crate::ui::kit::{cx, provider_color, Bar, BarChart, Button, Card, PeriodNav, Screen, StatCard, Tone, Variant, NEUTRAL};
 use crate::ui::pickers::color_of;
@@ -151,6 +152,7 @@ pub fn Dashboard() -> Element {
                         }
                     }
                 } else {
+                    welcome::Welcome {}
                     pending::Pending {}
                     super::accounts::AccountsCard {}
                     super::budgets::BudgetCard { period: month.unwrap_or(current) }

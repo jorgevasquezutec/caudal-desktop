@@ -329,3 +329,35 @@ fn al_agregar_un_remitente_se_leen_tambien_sus_correos_antiguos() {
     let lists: Vec<_> = gmail.asked().into_iter().filter(|a| a.starts_with("/api/me/messages?")).collect();
     assert!(lists.last().unwrap().contains("after"), "ya leído, vuelve a pedir solo lo nuevo");
 }
+
+const TABLA: &str = "Cuenta;Ahorro Soles;;\n\nFecha;Descripción;Monto;Saldo\n\
+    06/12/2026;BODEGA NORTE;-60.00;1,040.00\n05/12/2026;ABONO SUELDO;1,000.00;1,100.00\n";
+
+#[test]
+fn el_csv_de_un_banco_se_confirma_y_no_se_repite() {
+    let now = ("CAUDAL_E2E_NOW", "2026-12-10T15:00:00Z");
+    let dir = files(&[("movimientos.csv", TABLA.as_bytes())]);
+    let mut app = open_with_files(dir.path(), &[now]);
+    app.click("Elegir archivos").see("Así se leen las primeras").see("BODEGA NORTE").see("Elige de qué cuenta es").dont_see("Agregar a Caudal");
+    app.choose("¿De qué cuenta es?", "Una cuenta nueva").see("Escribe de qué banco es").fill("Banco", "Banco Ejemplo");
+    app.see("Faltan 2: S/ 60.00 en gastos y S/ 1,000.00 en ingresos.");
+    // Una columna equivocada se dice, y se puede corregir.
+    app.click("Columnas").choose("Monto", "Saldo").see("no cuadra con los montos").dont_see("Agregar a Caudal");
+    app.choose("Monto", "Monto").see("Faltan 2").click("Agregar a Caudal").see("Se agregaron 2 movimientos");
+    app.go("cuentas").see("Banco Ejemplo").see("S/ 1,040.00");
+
+    // El siguiente trae un día repetido: ya sabe de qué cuenta es y agrega solo lo nuevo.
+    let next = TABLA.replace("Saldo\n", "Saldo\n07/12/2026;LUZ;-40.00;1,000.00\n");
+    std::fs::write(dir.path().join("movimientos.csv"), next).unwrap();
+    app.go("conexiones").click("Elegir archivos").see("2 ya están en Caudal. Falta 1: S/ 40.00 en gastos");
+    app.click("Agregar a Caudal").see("Se agregó 1 movimiento").go("cuentas").see("S/ 1,000.00");
+    assert_eq!(movements::list(&app.db(), &Filter::default()).unwrap().len(), 3);
+}
+
+#[test]
+fn una_tabla_tambien_la_puede_leer_el_agente() {
+    let dir = files(&[("movimientos.csv", TABLA.as_bytes())]);
+    let mut app = open_with_files(dir.path(), &[("CAUDAL_E2E_NOW", "2026-12-10T15:00:00Z")]);
+    app.click("Elegir archivos").click("Mejor que lo lea mi agente").see("Quedó para tu agente");
+    assert!(movements::list(&app.db(), &Filter::default()).unwrap().is_empty());
+}

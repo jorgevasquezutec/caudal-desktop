@@ -712,15 +712,27 @@ pub fn ensure_of_statement(db: &Db, bank: &str, number: &str, currency: Currency
         }
         return get(db, &found.id);
     }
+    create_of_statement(db, bank, number, currency)
+}
+
+/// Una cuenta nueva. Una tabla puede no traer su número.
+pub fn create_of_statement(db: &Db, bank: &str, number: &str, currency: Currency) -> Result<Account> {
     let taken: Vec<_> = list(db)?.into_iter().map(|a| fold(&a.name)).collect();
     let dollars = if currency == Currency::Usd { " dólares" } else { "" };
     let plain = format!("{bank}{dollars}");
     let tail = digits(number);
-    let name = if taken.contains(&fold(&plain)) { format!("{plain} ··{}", &tail[tail.len().saturating_sub(4)..]) } else { plain };
+    let free = |name: &String| !taken.contains(&fold(name));
+    let name = if free(&plain) {
+        plain
+    } else if tail.is_empty() {
+        (2..).map(|n| format!("{plain} {n}")).find(free).expect("siempre hay otro número")
+    } else {
+        format!("{plain} ··{}", &tail[tail.len().saturating_sub(4)..])
+    };
     let input = Input {
         currency: Some(currency),
         provider: Some(bank.into()),
-        number: Some(number.into()),
+        number: Some(number.to_owned()).filter(|n| !n.is_empty()),
         ..Input::new(name, AccountKind::Bank)
     };
     create(db, &input, &[])

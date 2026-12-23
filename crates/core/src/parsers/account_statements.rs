@@ -5,10 +5,12 @@
 //! totales que imprime el banco. Si no cuadra, falla: un estado leído a medias es
 //! peor que ninguno, porque lo que falta no se nota.
 
+use super::bank_table::currency_named;
 use super::email_text::cents;
 use super::spanish_dates::{month_by_abbrev, number};
 use super::{re, AccountBank, AccountStatement, StatementLine};
 use crate::money::{Cents, Currency};
+use crate::text::fold;
 use chrono::{Datelike, NaiveDate};
 
 /// Reconoce el banco y lee el estado. `None` = no es uno que conozcamos.
@@ -34,7 +36,7 @@ struct Printed {
     credits: Cents,
 }
 
-fn check_balance(s: AccountStatement, printed: Printed) -> Result<AccountStatement, String> {
+fn check_balance(s: AccountStatement, (opening, closing): (Cents, Cents), printed: Printed) -> Result<AccountStatement, String> {
     let bank = s.bank.name();
     let sum = |positive: bool| -> Cents {
         s.lines.iter().map(|l| l.amount).filter(|a| a.is_positive() == positive).sum()
@@ -45,10 +47,10 @@ fn check_balance(s: AccountStatement, printed: Printed) -> Result<AccountStateme
             "No se pudieron leer todas las líneas del estado {bank}: los totales no coinciden con los del PDF"
         ));
     }
-    if s.opening + credits - debits != s.closing {
+    if opening + credits - debits != closing {
         return Err(format!("El estado {bank} no cuadra: saldo inicial + abonos - cargos ≠ saldo final"));
     }
-    Ok(s)
+    Ok(AccountStatement { balance: Some((opening, closing)), ..s })
 }
 
 /// El monto con el que termina la línea.
@@ -75,9 +77,16 @@ fn parse_bcp(text: &str) -> Result<AccountStatement, String> {
     };
     let start = day_of(1).ok_or(NO_HEADER)?;
     let end = day_of(4).ok_or(NO_HEADER)?;
-    if !re!(r"(?-u:\b)SOLES(?-u:\b)").is_match(text) {
-        return Err("Solo se pueden importar cuentas BCP en soles".into());
-    }
+    // La moneda va junto a la cuenta; si no, la dice su penúltimo grupo: 0 soles, 1 dólares.
+    let beside = text.lines().find(|l| l.contains(account.as_str())).unwrap_or_default();
+    let currency = currency_named(&fold(beside))
+        .or_else(|| currency_named(&fold(text.split("CARGOS / DEBE").next().unwrap_or_default())))
+        .or(match account.as_str().as_bytes()[13] {
+            b'0' => Some(Currency::Pen),
+            b'1' => Some(Currency::Usd),
+            _ => None,
+        })
+        .ok_or("No se encontró si la cuenta BCP es en soles o en dólares")?;
 
     let mut lines = Vec::new();
     let (mut opening, mut closing, mut totals) = (None, None, None);
@@ -125,14 +134,15 @@ fn parse_bcp(text: &str) -> Result<AccountStatement, String> {
     let statement = AccountStatement {
         bank: AccountBank::Bcp,
         account: account.as_str().to_owned(),
-        currency: Currency::Pen,
+        currency,
         period_start: start,
         period_end: end,
-        opening,
-        closing,
+        balance: None,
         lines,
+        table: false,
+        account_id: None,
     };
-    check_balance(statement, Printed { debits, credits })
+    check_balance(statement, (opening, closing), Printed { debits, credits })
 }
 
 // Interbank: "ESTADO DE CUENTA ... AHORRO SUELDO SOLES" -------------------------
@@ -147,10 +157,10 @@ fn parse_interbank(text: &str) -> Result<AccountStatement, String> {
     let account = re!(r"(?-u:\b)[0-9]{3}-[0-9]{10}(?-u:\b)")
         .find(body)
         .ok_or("No se encontró el número de cuenta del estado Interbank")?;
-    if !body.contains("SOLES") {
-        return Err("Solo se pueden importar cuentas Interbank en soles".into());
-    }
-    let opening = re!(r"EMPEZASTE \S+ CON\s+(-?[0-9,]+\.[0-9]{2})").captures(body).ok_or(NO_BALANCE)?;
+    let head = body.split("EMPEZASTE").next().unwrap_or_default();
+    let currency =
+        currency_named(&fold(head)).ok_or("No se encontró si la cuenta Interbank es en soles o en dólares")?;
+    let opening = re!(r"EMPEZASTE \S+ CON\s+(?:S/|US\$)?\s*(-?[0-9,]+\.[0-9]{2})").captures(body).ok_or(NO_BALANCE)?;
     // "SALDO CONTABLE AL 30/01   +14.00   -110.00   4.00"
     let totals = re!(
         r"^\s+([0-9]{2})/([0-9]{2})\s+\+([0-9,]+\.[0-9]{2})\s+-([0-9,]+\.[0-9]{2})\s+(-?[0-9,]+\.[0-9]{2})"
@@ -189,14 +199,16 @@ fn parse_interbank(text: &str) -> Result<AccountStatement, String> {
     let statement = AccountStatement {
         bank: AccountBank::Interbank,
         account: account.as_str().to_owned(),
-        currency: Currency::Pen,
+        currency,
         period_start: first.unwrap_or(period_end),
         period_end,
-        opening: cents(&opening[1]).ok_or(NO_BALANCE)?,
-        closing: cents(&totals[5]).ok_or(NO_BALANCE)?,
+        balance: None,
         lines,
+        table: false,
+        account_id: None,
     };
-    check_balance(statement, printed)
+    let balance = (cents(&opening[1]).ok_or(NO_BALANCE)?, cents(&totals[5]).ok_or(NO_BALANCE)?);
+    check_balance(statement, balance, printed)
 }
 
 /// El pie solo dice día y mes. El año sale de la última línea o, en un mes sin
@@ -288,7 +300,7 @@ SALDO CONTABLE AL 29/10                                 +2,670.20    -472.70    
     #[test]
     fn bcp_lee_cuenta_periodo_y_lineas_con_signo() {
         let s = read(&bcp()).unwrap();
-        assert_eq!((s.bank, s.account.as_str()), (AccountBank::Bcp, "193-12345678-0-11"));
+        assert_eq!((s.bank.clone(), s.account.as_str()), (AccountBank::Bcp, "193-12345678-0-11"));
         assert_eq!((s.period_start.to_string(), s.period_end.to_string()), ("2026-01-01".into(), "2026-01-31".into()));
         assert_eq!(s.period().to_string(), "2026-01");
         assert_eq!(
@@ -324,15 +336,28 @@ SALDO CONTABLE AL 29/10                                 +2,670.20    -472.70    
     fn bcp_dice_que_falta() {
         assert!(read(&bcp().replace("193-12345678-0-11", "")).unwrap_err().contains("cuenta"));
         assert!(read(&bcp().replace("01/01/26", "45/01/26")).unwrap_err().contains("periodo"));
-        assert!(read(&bcp().replace("SOLES", "DOLARES")).unwrap_err().contains("en soles"));
         assert!(read(&bcp().replace("SALDO ANTERIOR", "")).unwrap_err().contains("saldo anterior"));
         assert!(read(&bcp().replace("03ENE", "39ENE")).unwrap_err().contains("fecha"));
     }
 
     #[test]
+    fn las_cuentas_en_dolares_tambien() {
+        let currency = |text: &str| read(text).unwrap().currency;
+        assert_eq!((currency(&bcp()), currency(INTERBANK)), (Currency::Pen, Currency::Pen));
+        for name in ["DOLARES", "DÓLARES", "US$"] {
+            assert_eq!(currency(&bcp().replace("SOLES", name)), Currency::Usd, "{name}");
+            assert_eq!(currency(&INTERBANK.replace("SOLES", name)), Currency::Usd, "{name}");
+        }
+        // Sin nombre, la cuenta BCP lo dice; si no hay cómo saberlo, no se supone.
+        assert_eq!(currency(&bcp().replace("SOLES", "")), Currency::Pen);
+        assert_eq!(currency(&bcp().replace("SOLES", "").replace("-0-11", "-1-11")), Currency::Usd);
+        assert!(read(&INTERBANK.replace("SOLES", "")).unwrap_err().contains("en dólares"));
+    }
+
+    #[test]
     fn interbank_lee_hasta_antes_de_la_guia_de_ejemplo() {
         let s = read(INTERBANK).unwrap();
-        assert_eq!((s.bank, s.account.as_str()), (AccountBank::Interbank, "100-1234567890"));
+        assert_eq!((s.bank.clone(), s.account.as_str()), (AccountBank::Interbank, "100-1234567890"));
         assert_eq!((s.period_start.to_string(), s.period_end.to_string()), ("2026-01-05".into(), "2026-01-30".into()));
         assert_eq!(
             lines(&s),

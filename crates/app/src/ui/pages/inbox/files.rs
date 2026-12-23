@@ -1,6 +1,7 @@
 //! Subir archivos: se eligen o se sueltan encima.
 
-use crate::jobs::{self, files::{self, Added, FileResult, Outcome}};
+use super::sheet::SheetForm;
+use crate::jobs::{self, files::{self, Added, FileResult, Outcome, Sheet}};
 use crate::ui::files::pick;
 use crate::ui::kit::{cx, Button, Card, TextField, Variant};
 use crate::ui::state::{use_app, Route};
@@ -48,10 +49,7 @@ pub fn Files() -> Element {
             .iter()
             .enumerate()
             .filter(|(_, r)| has_new(&r.outcome))
-            .filter_map(|(i, r)| match &r.outcome {
-                Ok(Outcome::Statement(found)) => Some((i, (r.path.clone(), (**found).clone()))),
-                _ => None,
-            })
+            .filter_map(|(i, r)| Some((i, (r.path.clone(), r.outcome.clone().ok()?))))
             .unzip();
         let dir = app.data_dir();
         match jobs::run(move |db| async move { Ok(files::import_statements(&db, &dir, list)) }).await {
@@ -76,10 +74,7 @@ pub fn Files() -> Element {
     };
     // "Es otro pago" cambia lo que se agregaría: se vuelve a cruzar.
     let separate = use_callback(move |(path, row, apart): (PathBuf, usize, bool)| {
-        let found = results.read().iter().find(|r| r.path == path).and_then(|r| match &r.outcome {
-            Ok(Outcome::Statement(found)) => Some(found.clone()),
-            _ => None,
-        });
+        let found = results.read().iter().find(|r| r.path == path).and_then(|r| r.outcome.as_ref().ok()?.found().cloned());
         let Some(mut found) = found else { return };
         if apart {
             found.separate.insert(row);
@@ -88,8 +83,29 @@ pub fn Files() -> Element {
         }
         let Some(summary) = app.peek(|db| statement_import::preview(db, &found.statement, &found.separate)) else { return };
         found.summary = summary;
+        if let Some(shown) = results.write().iter_mut().find(|r| r.path == path).and_then(|r| r.outcome.as_mut().ok()?.found_mut()) {
+            *shown = found;
+        }
+    });
+    let put = use_callback(move |(path, outcome): (PathBuf, Result<Outcome, String>)| {
         if let Some(r) = results.write().iter_mut().find(|r| r.path == path) {
-            r.outcome = Ok(Outcome::Statement(found));
+            r.outcome = outcome;
+        }
+    });
+    let edit = use_callback(move |(path, mut sheet): (PathBuf, Sheet)| {
+        app.peek(|db| {
+            sheet.refresh(db);
+            Ok(())
+        });
+        put.call((path, Ok(Outcome::Table(Box::new(sheet)))));
+    });
+    let hand_over = use_callback(move |path: PathBuf| {
+        let dir = app.data_dir();
+        let done = app.peek(|db| Ok(files::leave_to_agent(db, &dir, &path)));
+        if let Some(outcome) = done {
+            put.call((path, outcome));
+            app.refresh();
+            work.interpret_if_asked();
         }
     });
     rsx! {
@@ -107,8 +123,8 @@ pub fn Files() -> Element {
                         over.set(false);
                         read(e.files().iter().map(|f| f.path()).collect())
                     },
-                    p { class: "gmail__lead", "Estados de cuenta en PDF, correos guardados (.eml), fotos de recibos, CSV o TXT. Puedes soltarlos aquí." }
-                    p { class: "gmail__lead", "Lo que pagas o recibes por Yape no llega por correo. Sube el PDF mensual de tu BCP Cuenta Digital o Interbank Ahorro Sueldo y Caudal agrega solo lo que falta: lo que ya anotaste o llegó por correo no se repite." }
+                    p { class: "gmail__lead", "Estados de cuenta en PDF, el CSV que descargas de la web de tu banco, correos guardados (.eml) y fotos de recibos. Puedes soltarlos aquí." }
+                    p { class: "gmail__lead", "Lo que pagas o recibes por Yape no llega por correo. Sube el PDF mensual de tu cuenta de ahorros BCP o Interbank, o el CSV de cualquier banco, y Caudal agrega solo lo que falta: lo que ya anotaste o llegó por correo no se repite." }
                     div { class: "gmail__actions",
                         Button { variant: if missing() { Variant::Secondary } else { Variant::Primary }, loading: busy(), onclick: move |_| async move { read(pick("Estados de cuenta y recibos", &files::EXTENSIONS).await).await }, "Elegir archivos" }
                         if missing() {
@@ -129,6 +145,33 @@ pub fn Files() -> Element {
                                 Ok(Outcome::Imported(n)) => rsx! { span { class: "gmail__summary-created", "Se agregaron {n} movimientos" } },
                                 Ok(Outcome::Repeated) => rsx! { span { class: "gmail__summary-notice", "Ya lo habías subido: no había nada nuevo" } },
                                 Ok(Outcome::Waiting) => rsx! { span { class: "gmail__summary-notice", "Quedó para tu agente, arriba" } },
+                                Ok(Outcome::Table(sheet)) => rsx! {
+                                    SheetForm {
+                                        sheet: (*sheet).clone(),
+                                        onchange: {
+                                            let path = r.path.clone();
+                                            move |s| edit.call((path.clone(), s))
+                                        },
+                                        onagent: {
+                                            let path = r.path.clone();
+                                            move |()| hand_over.call(path.clone())
+                                        },
+                                    }
+                                    match sheet.found {
+                                        Ok(found) => rsx! {
+                                            Statement {
+                                                summary: found.summary,
+                                                separate: found.separate.iter().copied().collect::<Vec<_>>(),
+                                                onseparate: {
+                                                    let path = r.path.clone();
+                                                    move |(row, apart)| separate.call((path.clone(), row, apart))
+                                                },
+                                            }
+                                        },
+                                        Err(e) if sheet.reading.is_ok() => rsx! { span { class: "gmail__summary-notice", "{e}." } },
+                                        Err(_) => rsx! {},
+                                    }
+                                },
                                 Ok(Outcome::Statement(found)) => rsx! {
                                     Statement {
                                         summary: found.summary,
@@ -157,9 +200,9 @@ pub fn Files() -> Element {
     }
 }
 
-/// Un estado de ahorros con algo que Caudal todavía no tiene.
+/// Un estado o una tabla con algo que Caudal todavía no tiene.
 fn has_new(outcome: &Result<Outcome, String>) -> bool {
-    matches!(outcome, Ok(Outcome::Statement(found)) if found.summary.created + found.summary.created_excluded > 0 || !found.summary.balance_known)
+    outcome.as_ref().ok().and_then(Outcome::found).is_some_and(|f| f.summary.created + f.summary.created_excluded > 0 || !f.summary.balance_known)
 }
 
 /// "Interbank · Enero 2026" dice más que el nombre que el banco le puso al archivo.
@@ -201,8 +244,8 @@ fn Statement(summary: Summary, separate: Vec<usize>, onseparate: EventHandler<(u
         }
         if new == 0 {
             span { class: "gmail__summary-notice", "Todo lo de este estado ya está en Caudal." }
-            if !s.balance_known {
-                span { class: "gmail__connection-meta", "Falta guardar su saldo al {short_date(s.period_end)}: {money(s.closing)}." }
+            if let Some(closing) = s.closing.filter(|_| !s.balance_known) {
+                span { class: "gmail__connection-meta", "Falta guardar su saldo al {short_date(s.period_end)}: {money(closing)}." }
             }
         } else {
             span { class: "gmail__summary-notice",

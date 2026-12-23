@@ -110,8 +110,9 @@ fn january(lines: &[(&str, &str, i64)], opening: i64) -> AccountStatement {
         currency: Currency::Pen,
         period_start: d("2026-01-01"),
         period_end: d("2026-01-31"),
-        opening: Cents(opening),
-        closing: Cents(opening + lines.iter().map(|l| l.2).sum::<i64>()),
+        balance: Some((Cents(opening), Cents(opening + lines.iter().map(|l| l.2).sum::<i64>()))),
+        table: false,
+        account_id: None,
         lines: lines.iter().map(|(day, what, c)| StatementLine { date: d(day), description: (*what).into(), amount: Cents(*c) }).collect(),
     }
 }
@@ -123,7 +124,7 @@ fn un_estado_crea_la_cuenta_y_deja_todo_cuadrado() {
     moved(&db, Some("BCP"), "Tambo", -2_000, t("2026-01-30T20:00:00.000Z"), MovementSource::Email);
     let s = january(&[("2026-01-31", "TAMBO LIMA", -2_000), ("2026-01-15", "ABON PLIN-ANA", 9_000), ("2026-01-31", "ITF 0.005%", -5), ("2026-01-31", "MANT. CUENTA ENE26", -700)], 50_000);
     let r = statement_import::preview(&db, &s, &Separate::new()).unwrap();
-    assert_eq!((r.fees, r.fee_total, r.closing, r.balance_known), (2, Cents(705), Cents(56_295), false));
+    assert_eq!((r.fees, r.fee_total, r.closing, r.balance_known), (2, Cents(705), Some(Cents(56_295)), false));
     assert!(list(&db).unwrap().is_empty(), "mirar no escribe");
     statement_import::import(&db, &s, &Separate::new()).unwrap();
     let account = list(&db).unwrap().remove(0);

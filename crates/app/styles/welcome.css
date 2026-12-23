@@ -1,0 +1,28 @@
+.welcome__steps {
+  list-style: none;
+}
+
+.welcome__steps li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-lg);
+  padding: var(--spacing-md) 0;
+}
+
+.welcome__steps li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.welcome__steps p {
+  color: var(--color-secondary-ink);
+}
+
+.welcome__steps button {
+  flex-shrink: 0;
+}
+
+.welcome__done {
+  color: var(--color-success-text);
+  font-weight: 600;
+}

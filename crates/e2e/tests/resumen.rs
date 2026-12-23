@@ -260,3 +260,11 @@ fn se_entera_de_lo_que_escribe_otro_proceso() {
     add(&db, month(&db, 0), db.today().day(), "DESDE EL AGENTE", None, spent(77));
     app.see(&format!("Tu {}", name(month(&db, 0)))).see("Salió S/ 77.00").dont_see("recién empieza");
 }
+
+#[test]
+fn la_primera_vez_dice_por_donde_empezar() {
+    let mut app = App::open(|_| {});
+    app.go("resumen").see("Para empezar").click("Agregar una cuenta").see("Cuentas").go("resumen");
+    app.click("Subir archivos").see("Elegir archivos").go("resumen");
+    app.click("Anotar un movimiento").fill("Monto", "25").click("Guardar").dont_see("Para empezar");
+}

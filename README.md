@@ -11,14 +11,17 @@ whisper.cpp, en C++, para escribir lo que dices.
 
 ## Qué hace
 
-- **Movimientos** en soles y dólares: a mano, desde el correo, desde estados de cuenta en PDF o desde una foto.
+- **Movimientos** en soles y dólares: a mano, desde el correo, desde estados de cuenta en PDF, desde el CSV de tu banco o desde una
+  foto. Una compra se puede repartir entre varias categorías, y una devolución se une a la compra que la originó.
+- **Cuentas**: cuánto tienes y cuánto debes en cada una, si cuadra con lo que dice el banco, y los próximos 30 días.
+- **Presupuesto**: cuánto quieres gastar al mes, por categoría o en total, y cuánto te queda por día.
 - **Categorías, etiquetas y reglas** que clasifican solas lo que llega.
 - **Resumen** del mes, comparación con meses anteriores y tendencia del año.
 - **Recurrentes, apartados y por cobrar**: lo que se repite, lo que separas de cada ingreso y lo que te deben.
 - **Personas**: a quién le envías y de quién recibes.
 - **Asistente**: pregúntale por tus cuentas o pídele cambios, escribiendo o hablando: registrar un pago, corregirlo, borrarlo.
 - **Impuestos**: recibos por honorarios, pagos a cuenta de cuarta categoría, vencimientos y deducción adicional de 3 UIT.
-- **Exportar** a CSV y PDF, y copias de seguridad automáticas.
+- **Exportar** a CSV y PDF, y una copia completa al día en la carpeta que elijas, con clave si quieres.
 
 Los montos de impuestos son estimaciones. Confírmalos en SUNAT antes de declarar o pagar.
 
@@ -32,10 +35,21 @@ Necesitas [Rust](https://rustup.rs) 1.89 o posterior, CMake y Clang (para la voz
 | Debian o Ubuntu | `sudo apt install build-essential cmake libclang-dev poppler-utils libwebkit2gtk-4.1-dev libxdo-dev libdbus-1-dev libasound2-dev` |
 | Windows | CMake, LLVM y Poppler en el `PATH`, y WebView2, que ya viene con Windows 11 |
 
-En macOS, este comando deja la app en `target/Caudal.app`:
+En macOS, este comando deja la app en `target/Caudal.app` y su instalador en `target/Caudal-<versión>.dmg`. La app lleva dentro
+`pdftotext`, así que quien la recibe no instala nada más. Sirve en tu versión de macOS y las posteriores.
 
 ```sh
 ./scripts/empaquetar-mac.sh
+```
+
+La firma que pone solo vale en tu computadora. Para repartir el instalador necesitas una cuenta de Apple Developer; el comienzo del
+archivo dice cómo indicarla.
+
+En Debian o Ubuntu, este otro arma un paquete `.deb`:
+
+```sh
+./scripts/empaquetar-linux.sh
+sudo apt install ./target/caudal_*.deb
 ```
 
 En cualquier sistema también puedes abrirla directamente:
@@ -54,7 +68,7 @@ La barra lateral lleva a cada sección y el menú tiene lo mismo con atajos. En 
 | Atajo | Qué hace |
 |---|---|
 | ⌘N | Anota un movimiento, desde cualquier pantalla |
-| ⌘1 a ⌘9 | Va a una sección |
+| ⌘1 a ⌘9 y ⌘0 | Va a una sección |
 | ⌘[ · ⌘] · ⌘T | Mes anterior, mes siguiente y este mes |
 | ⌘F | Busca en Movimientos |
 | ⌘E · ⇧⌘E | Exporta lo que ves a CSV o a PDF |
@@ -113,7 +127,18 @@ Con `caudal mcp --solo-lectura`, el agente consulta tus cuentas pero no abre doc
 Caudal habla directamente con Gmail u Outlook, así que cada persona usa su propia credencial. Es gratis y se hace una vez:
 [guía paso a paso](docs/conectar-correo.md). Solo pide permiso de lectura.
 
-Sin conectar el correo también puedes arrastrar archivos `.eml`, estados de cuenta y fotos a **Conexiones**.
+Conectarlo es opcional. También puedes arrastrar a **Conexiones** archivos `.eml`, fotos y estados de cuenta.
+
+## Traer lo que dice tu banco
+
+| Archivo | Qué hace Caudal |
+|---|---|
+| PDF mensual de ahorros BCP o Interbank, en soles o dólares | Comprueba que cuadre, agrega lo que falta y guarda el saldo |
+| CSV de cualquier banco | Adivina las columnas; tú confirmas la cuenta y las corriges si hace falta. La próxima vez ya las sabe |
+| Excel | Ábrelo y guárdalo como CSV |
+
+Puedes subir el mismo archivo dos veces, o dos con días repetidos: lo que ya está no se duplica. Los estados en dólares se probaron
+solo con ejemplos inventados; si el tuyo no se lee, cuéntalo en un *issue*, sin adjuntar el PDF.
 
 ## Venir de Caudal web
 
@@ -138,6 +163,18 @@ Con `CAUDAL_DATA_DIR` puedes elegir otra. La base es un archivo SQLite **sin cif
 (FileVault, BitLocker o LUKS). Los permisos de correo y la clave de tus estados de cuenta no están ahí, sino en el llavero de tu
 sistema. De los correos y archivos que descartas o que ya se registraron no se guarda el contenido, solo lo justo para no volver a
 traerlos; la foto de una boleta queda como comprobante de su movimiento.
+
+### Tu copia
+
+En **Ajustes** guardas una copia completa en un solo archivo `.caudal`, o dejas que Caudal haga una al día en un USB o en una carpeta
+que se sincronice. Con ella pasas todo a otra computadora. Puedes abrirla aunque Caudal ya no exista: sin clave es un ZIP corriente;
+con clave está cifrada con [age](https://age-encryption.org), y este comando la devuelve a ZIP:
+
+```sh
+age -d copia.caudal > copia.zip
+```
+
+Si olvidas la clave, nadie puede recuperar la copia.
 
 ## Desarrollo
 

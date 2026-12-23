@@ -7,13 +7,16 @@
 //! 3. La llegada de una transferencia propia, o la devolución de un pago de tarjeta.
 //! 4. Dinero que solo pasó por la cuenta: entra y sale lo mismo el mismo día.
 //! 5. El resto entra como nuevo y queda en "Por revisar".
+//!
+//! Un PDF es un mes cerrado: sus filas se reconocen por su número. Una tabla que la
+//! persona exporta puede repetir días de otra, y se reconoce por lo que dice cada fila.
 
-use crate::dates::{date_end, lima_date, lima_noon, to_iso};
+use crate::dates::{date_end, lima_date, lima_noon, parse_date, to_iso};
 use crate::error::Result;
 use crate::models::{ExclusionReason, MovementKind, MovementSource};
 use crate::money::{Cents, Currency};
 use crate::parsers::{AccountBank, AccountStatement, StatementLine};
-use crate::services::accounts::{self, BalanceSource};
+use crate::services::accounts::{self, Account, BalanceSource};
 use crate::services::exclusion::{self, Destinations};
 use crate::services::movements::{self, NewMovement};
 use crate::services::repeated;
@@ -31,10 +34,10 @@ const BANKS: [&str; 7] = ["bcp", "interbank", "bbva", "io", "cmr", "diners", "sc
 
 /// Días permitidos entre la fecha del estado (de proceso) y la de Caudal.
 /// Interbank pasa el fin de semana al lunes y llega a 5 días con feriados.
-fn window(kind: MovementKind, bank: AccountBank) -> (i64, i64) {
+fn window(kind: MovementKind, bank: &AccountBank) -> (i64, i64) {
     match (kind, bank) {
         (MovementKind::Expense, AccountBank::Bcp) => (-1, 2),
-        (MovementKind::Expense, AccountBank::Interbank) => (-1, 6),
+        (MovementKind::Expense, _) => (-1, 6),
         (MovementKind::Income, _) => (-3, 6),
     }
 }
@@ -80,6 +83,9 @@ struct Candidate {
     /// La persona ya dijo que llegó a esta cuenta.
     sent_here: bool,
     statement: Option<(String, i64)>,
+    account: Option<String>,
+    /// El día con que otro estado ya lo encontró.
+    posted: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -114,8 +120,9 @@ pub struct Summary {
     pub period_start: NaiveDate,
     pub period_end: NaiveDate,
     pub currency: Currency,
-    /// Lo que quedó en la cuenta al final, y si Caudal ya lo tenía anotado.
-    pub closing: Cents,
+    /// Lo que quedó en la cuenta al final, y si Caudal ya lo tenía anotado. Una tabla
+    /// puede no traerlo.
+    pub closing: Option<Cents>,
     pub balance_known: bool,
     pub lines: usize,
     pub fees: usize,
@@ -135,29 +142,77 @@ pub struct Summary {
 /// Filas que, según la persona, no son el movimiento que se les parece.
 pub type Separate = BTreeSet<usize>;
 
-fn reference(s: &AccountStatement) -> String {
-    format!("{}:{}:{}", s.bank.name().to_lowercase(), s.account, s.period_end)
+/// Cómo se reconoce cada fila si vuelve a llegar.
+fn references(s: &AccountStatement, account: Option<&str>) -> Vec<(String, i64)> {
+    if !s.table {
+        let this = format!("{}:{}:{}", s.bank.name().to_lowercase(), s.account, s.period_end);
+        return (0..).take(s.lines.len()).map(|row| (this.clone(), row)).collect();
+    }
+    let mut seen: HashMap<String, i64> = HashMap::new();
+    let mut reference = |l: &StatementLine| {
+        let this = format!("{TABLE}{}:{}:{}:{}", account.unwrap_or("nueva"), l.date, l.amount.0, fold(&l.description));
+        let times = seen.entry(this.clone()).and_modify(|n| *n += 1).or_default();
+        (this, *times)
+    };
+    s.lines.iter().map(&mut reference).collect()
+}
+const TABLE: &str = "tabla:";
+
+/// Hasta qué día llega el PDF del que salió: todo lo de ese mes está en él.
+fn covered_until(reference: &str) -> Option<NaiveDate> {
+    parse_date(reference.rsplit(':').next()?).filter(|_| !reference.starts_with(TABLE))
 }
 
-fn load_candidates(db: &Db, s: &AccountStatement) -> Result<Vec<Candidate>> {
+/// La cuenta de Caudal, si ya existe.
+fn account_of(db: &Db, s: &AccountStatement) -> Result<Option<Account>> {
+    match &s.account_id {
+        Some(id) => accounts::get(db, id).map(Some),
+        // La persona dijo que es una que Caudal no tiene.
+        None if s.table => Ok(None),
+        None => accounts::of_statement(db, s.bank.name(), &s.account, s.currency),
+    }
+}
+
+fn balance_known(db: &Db, s: &AccountStatement) -> Result<bool> {
+    let Some((_, closing)) = s.balance else { return Ok(true) };
+    let Some(a) = account_of(db, s)? else { return Ok(false) };
+    // El de hoy cambia durante el día: se sabe si es el que Caudal calcula.
+    if s.period_end >= db.today() {
+        let now = accounts::standings(db, &a)?.into_iter().find(|x| x.currency == s.currency);
+        return Ok(now.is_some_and(|x| x.balance == closing));
+    }
+    accounts::is_checked(db, &a.id, s.currency, s.period_end)
+}
+
+fn load_candidates(db: &Db, s: &AccountStatement, account: Option<&str>) -> Result<Vec<Candidate>> {
     let mut mirrored = db.conn.prepare("select transfer_of from movements where transfer_of is not null")?;
     let mirrored: HashSet<String> = mirrored.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    let mut refs = db.conn.prepare("select id, statement_ref, statement_row from movements where statement_ref is not null")?;
-    let mut refs: HashMap<String, (String, i64)> =
-        refs.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect::<rusqlite::Result<_>>()?;
-    let account = accounts::of_statement(db, s.bank.name(), &s.account, s.currency)?.map(|a| a.id);
+    type Seen = (Option<(String, i64)>, Option<NaiveDate>);
+    let mut seen = db.conn.prepare(
+        "select id, statement_ref, statement_row, posted_on from movements where statement_ref is not null or posted_on is not null",
+    )?;
+    let mut seen: HashMap<String, Seen> = seen
+        .query_map([], |r| {
+            let reference = r.get::<_, Option<String>>(1)?.zip(r.get(2)?);
+            Ok((r.get(0)?, (reference, r.get::<_, Option<String>>(3)?.and_then(|d| parse_date(&d)))))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
     let filter = movements::Filter {
         currency: Some(s.currency),
         from: Some(lima_noon(s.period_start - Duration::days(11))),
-        to: Some(lima_noon(s.period_end + Duration::days(11))),
+        // Los cobros del banco de un PDF van juntos, a fin de mes.
+        to: Some(lima_noon(s.period_end + Duration::days(if s.table { 32 } else { 11 }))),
         ..Default::default()
     };
     Ok(movements::list(db, &filter)?
         .into_iter()
-        .map(|m| Candidate {
+        .map(|m| (seen.remove(&m.id).unwrap_or_default(), m))
+        .map(|((statement, posted), m)| Candidate {
             has_mirror: mirrored.contains(&m.id),
-            sent_here: account.is_some() && m.to_account_id == account,
-            statement: refs.remove(&m.id),
+            sent_here: account.is_some() && m.to_account_id.as_deref() == account,
+            statement,
+            posted,
+            account: m.account_id,
             date: lima_date(m.occurred_at),
             id: m.id,
             kind: m.kind,
@@ -226,33 +281,73 @@ fn kind_of(l: &StatementLine) -> MovementKind {
 /// Decide, sin escribir nada, qué pasa con cada línea.
 fn classify(
     s: &AccountStatement,
+    account: Option<&str>,
     candidates: Vec<Candidate>,
     own_names: &[String],
     destinations: &Destinations,
     separate: &Separate,
 ) -> Vec<LineOutcome> {
     let bank = s.bank.name().to_lowercase();
-    let this_ref = reference(s);
+    let refs = references(s, account);
     let account_prefix = format!("{bank}:{}:", s.account);
-    // Filas de ESTE estado ya importadas: se reconocen por su número. Las de otro
-    // estado de la misma cuenta son otras operaciones reales y nunca cubren una de este.
+    let here = |c: &Candidate, r: &str| (!s.table && r.starts_with(&account_prefix)) || (account.is_some() && c.account.as_deref() == account);
+    let is_own = |r: &str| refs.iter().any(|(own, _)| own == r);
+    // Filas ya importadas de ESTE estado. Las de otro del mismo tipo y la misma cuenta
+    // son otras operaciones reales y nunca cubren una de este.
     let (own, rest): (Vec<_>, Vec<_>) =
-        candidates.into_iter().partition(|c| c.statement.as_ref().is_some_and(|(r, _)| *r == this_ref));
+        candidates.into_iter().partition(|c| c.statement.as_ref().is_some_and(|(r, _)| is_own(r)));
     let candidates: Vec<_> = rest
         .into_iter()
-        .filter(|c| !c.statement.as_ref().is_some_and(|(r, _)| r.starts_with(&account_prefix)))
+        .filter(|c| !c.statement.as_ref().is_some_and(|(r, _)| here(c, r) && r.starts_with(TABLE) == s.table))
         .collect();
+    // Lo que otro estado de esta cuenta ya encontró tiene su día: no es una línea de otro.
+    let covers = |c: &Candidate, l: &StatementLine| match &c.statement {
+        Some((r, _)) if here(c, r) => match covered_until(r) {
+            Some(end) => l.date <= end,
+            None => c.date == l.date,
+        },
+        // De otra cuenta tuya en el mismo banco.
+        Some(_) => account.is_none() || c.account.is_none(),
+        None => match c.posted.filter(|_| account.is_some() && c.account.as_deref() == account) {
+            // La tabla puede traer el día de la operación, y el PDF el del proceso.
+            Some(day) if s.table => (0..=6).contains(&(day - l.date).num_days()),
+            Some(day) => day == l.date,
+            None => true,
+        },
+    };
     let mut claimed: HashSet<String> = HashSet::new();
     let mut out: Vec<LineOutcome> = s
         .lines
         .iter()
         .enumerate()
         .map(|(row, line)| {
-            let already = own.iter().find(|c| c.statement.as_ref().is_some_and(|(_, r)| *r == row as i64));
-            match already {
-                Some(c) => LineOutcome::Existing(c.id.clone()),
-                None if FEE.is_match(&line.description) => LineOutcome::Fee,
-                None => FRESH,
+            if let Some(c) = own.iter().find(|c| c.statement.as_ref() == Some(&refs[row])) {
+                return LineOutcome::Existing(c.id.clone());
+            }
+            if !FEE.is_match(&line.description) {
+                return FRESH;
+            }
+            let noted = candidates.iter().filter(|c| c.statement.as_ref().is_some_and(|(r, _)| here(c, r)));
+            if s.table {
+                // Ya entró con los cobros de ese mes; si no, es una operación más.
+                let month = |c: &&Candidate| {
+                    let end = c.statement.as_ref().filter(|(_, row)| *row == FEE_ROW).and_then(|(r, _)| covered_until(r));
+                    end.is_some_and(|end| (0..=31).contains(&(end - line.date).num_days()))
+                };
+                return noted.into_iter().find(month).map_or(FRESH, |c| LineOutcome::Existing(c.id.clone()));
+            }
+            let same = |c: &&Candidate| {
+                c.date == line.date
+                    && c.amount == line.amount.abs()
+                    && !claimed.contains(&c.id)
+                    && FEE.is_match(c.counterparty.as_deref().unwrap_or_default())
+            };
+            match noted.into_iter().find(same) {
+                Some(c) => {
+                    claimed.insert(c.id.clone());
+                    LineOutcome::Existing(c.id.clone())
+                }
+                None => LineOutcome::Fee,
             }
         })
         .collect();
@@ -275,9 +370,10 @@ fn classify(
                     && c.amount == l.amount.abs()
                     && !claimed.contains(&c.id)
                     && this_account(c)
+                    && covers(c, l)
                     && same_name(l, c) == likeness
             });
-            if let Some(c) = closest(l, pool, window(kind, s.bank)) {
+            if let Some(c) = closest(l, pool, window(kind, &s.bank)) {
                 claimed.insert(c.id.clone());
                 let id = c.id.clone();
                 *o = if likeness == Some(false) { LineOutcome::Alike(id) } else { LineOutcome::Existing(id) };
@@ -300,9 +396,13 @@ fn classify(
     for group in groups.into_iter().filter(|g| g.len() > 1) {
         let total: Cents = group.iter().map(|i| s.lines[*i].amount).sum();
         let pool = candidates.iter().filter(|c| {
-            c.kind == MovementKind::Income && c.amount == total && !claimed.contains(&c.id) && this_account(c)
+            c.kind == MovementKind::Income
+                && c.amount == total
+                && !claimed.contains(&c.id)
+                && this_account(c)
+                && covers(c, &s.lines[group[0]])
         });
-        if let Some(c) = closest(&s.lines[group[0]], pool, window(MovementKind::Income, s.bank)) {
+        if let Some(c) = closest(&s.lines[group[0]], pool, window(MovementKind::Income, &s.bank)) {
             claimed.insert(c.id.clone());
             for i in group {
                 out[i] = LineOutcome::Existing(c.id.clone());
@@ -410,12 +510,12 @@ fn summarize(s: &AccountStatement, outcomes: &[LineOutcome], alike: Vec<Alike>, 
         .collect();
     let counted = || new_lines.iter().filter(|l| l.excluded_reason.is_none());
     Summary {
-        bank: s.bank,
+        bank: s.bank.clone(),
         account: s.account.clone(),
         period_start: s.period_start,
         period_end: s.period_end,
         currency: s.currency,
-        closing: s.closing,
+        closing: s.balance.map(|(_, closing)| closing),
         balance_known,
         fee_total: fee_total(s, outcomes),
         lines: s.lines.len(),
@@ -438,18 +538,12 @@ fn fee_total(s: &AccountStatement, outcomes: &[LineOutcome]) -> Cents {
 /// La fila con la que se guardan los cobros del banco: no es ninguna del estado.
 const FEE_ROW: i64 = -1;
 
-fn balance_known(db: &Db, s: &AccountStatement) -> Result<bool> {
-    match accounts::of_statement(db, s.bank.name(), &s.account, s.currency)? {
-        Some(a) => accounts::is_checked(db, &a.id, s.currency, s.period_end),
-        None => Ok(false),
-    }
-}
-
 /// Qué pasa con cada línea, y las que se parecen a algo anotado con otro nombre.
 fn plan(db: &Db, s: &AccountStatement, separate: &Separate) -> Result<(Vec<LineOutcome>, Vec<Alike>)> {
-    let candidates = load_candidates(db, s)?;
+    let account = account_of(db, s)?.map(|a| a.id);
+    let candidates = load_candidates(db, s, account.as_deref())?;
     let (own_names, destinations) = (exclusion::own_names(db)?, exclusion::destinations(db)?);
-    let decide = |separate: &Separate| classify(s, candidates.clone(), &own_names, &destinations, separate);
+    let decide = |separate: &Separate| classify(s, account.as_deref(), candidates.clone(), &own_names, &destinations, separate);
     let outcomes = decide(&Separate::new());
     let doubt = |(row, o): (usize, &LineOutcome)| {
         let LineOutcome::Alike(id) = o else { return None };
@@ -478,16 +572,20 @@ pub fn preview(db: &Db, s: &AccountStatement, separate: &Separate) -> Result<Sum
 pub fn import(db: &Db, s: &AccountStatement, separate: &Separate) -> Result<Summary> {
     db.tx(|| {
         let (outcomes, alike) = plan(db, s, separate)?;
-        let this_ref = reference(s);
         let known = balance_known(db, s)?;
-        let account = accounts::ensure_of_statement(db, s.bank.name(), &s.account, s.currency)?.id;
-        let line = |row: i64, date: NaiveDate, description: &str, amount: Cents| NewMovement {
+        let account = match &s.account_id {
+            Some(id) => id.clone(),
+            None if s.table => accounts::create_of_statement(db, s.bank.name(), &s.account, s.currency)?.id,
+            None => accounts::ensure_of_statement(db, s.bank.name(), &s.account, s.currency)?.id,
+        };
+        let refs = references(s, Some(&account));
+        let line = |reference: (String, i64), date: NaiveDate, description: &str, amount: Cents| NewMovement {
             currency: s.currency,
             source: MovementSource::Statement,
             provider: Some(s.bank.name().into()),
             counterparty: Some(description.to_owned()),
             occurred_at: Some(lima_noon(date)),
-            statement: Some((this_ref.clone(), row)),
+            statement: Some(reference),
             account_id: Some(account.clone()),
             ..NewMovement::new(if amount.is_positive() { MovementKind::Income } else { MovementKind::Expense }, amount.abs())
         };
@@ -500,12 +598,16 @@ pub fn import(db: &Db, s: &AccountStatement, separate: &Separate) -> Result<Summ
             let (excluded, transfer_of) = match o {
                 LineOutcome::New { excluded, transfer_of } => (excluded, transfer_of),
                 LineOutcome::Existing(id) | LineOutcome::Alike(id) => {
-                    post(id, l.date)?;
+                    // Una tabla no corrige lo que ya dijo un PDF.
+                    let known = "select 1 from movements where id = ?1 and (statement_ref is not null or posted_on is not null)";
+                    if !(s.table && db.conn.prepare_cached(known)?.exists([id])?) {
+                        post(id, l.date)?;
+                    }
                     continue;
                 }
                 LineOutcome::Fee => continue,
             };
-            let Some(id) = movements::insert(db, line(row as i64, l.date, &l.description, l.amount))? else { continue };
+            let Some(id) = movements::insert(db, line(refs[row].clone(), l.date, &l.description, l.amount))? else { continue };
             post(&id, l.date)?;
             // Ya dijo que son dos: "Por revisar" no se lo vuelve a preguntar.
             if let Some(a) = alike.iter().find(|a| a.row == row) {
@@ -525,13 +627,17 @@ pub fn import(db: &Db, s: &AccountStatement, separate: &Separate) -> Result<Summ
         }
         let fees = fee_total(s, &outcomes);
         if fees != Cents::ZERO {
-            if let Some(id) = movements::insert(db, line(FEE_ROW, s.period_end, "Cobros del banco (ITF y mantenimiento)", -fees))? {
+            let reference = (format!("{}:{}:{}", s.bank.name().to_lowercase(), s.account, s.period_end), FEE_ROW);
+            if let Some(id) = movements::insert(db, line(reference, s.period_end, "Cobros del banco (ITF y mantenimiento)", -fees))? {
                 post(&id, s.period_end)?;
                 movements::set_reviewed(db, &[id], true)?;
             }
         }
-        for (day, balance) in [(s.period_start - Duration::days(1), s.opening), (s.period_end, s.closing)] {
-            accounts::check(db, &account, s.currency, date_end(day), balance, BalanceSource::Statement)?;
+        if let Some((opening, closing)) = s.balance {
+            let end = if s.table { accounts::moment(db, Some(s.period_end)) } else { date_end(s.period_end) };
+            for (at, balance) in [(date_end(s.period_start - Duration::days(1)), opening), (end, closing)] {
+                accounts::check(db, &account, s.currency, at, balance, BalanceSource::Statement)?;
+            }
         }
         Ok(summarize(s, &outcomes, alike, known))
     })
@@ -540,7 +646,6 @@ pub fn import(db: &Db, s: &AccountStatement, separate: &Separate) -> Result<Summ
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dates::parse_date;
     use crate::services::movements::{create, list, Filter};
 
     fn preview(db: &Db, s: &AccountStatement) -> Result<Summary> {
@@ -560,8 +665,9 @@ mod tests {
             period_start: d("2026-01-01"),
             period_end: d("2026-01-31"),
             currency: Currency::Pen,
-            opening: Cents(100_000),
-            closing: Cents(100_000 + lines.iter().map(|l| l.2).sum::<i64>()),
+            balance: Some((Cents(100_000), Cents(100_000 + lines.iter().map(|l| l.2).sum::<i64>()))),
+            table: false,
+            account_id: None,
             lines: lines
                 .iter()
                 .map(|(date, desc, c)| StatementLine { date: d(date), description: (*desc).into(), amount: Cents(*c) })
@@ -714,5 +820,69 @@ mod tests {
             ..statement(AccountBank::Bcp, &[("2026-02-01", "Pago YAPE a 1", -1_000)])
         };
         assert_eq!(import(&db, &feb).unwrap().created, 1);
+    }
+
+    fn table(account: Option<&str>, lines: &[(&str, &str, i64)]) -> AccountStatement {
+        let s = statement(AccountBank::new("Scotiabank"), lines);
+        let days = || s.lines.iter().map(|l| l.date);
+        AccountStatement {
+            account: String::new(),
+            period_start: days().min().unwrap(),
+            period_end: days().max().unwrap(),
+            balance: None,
+            table: true,
+            account_id: account.map(Into::into),
+            ..s
+        }
+    }
+    fn new_ones(r: &Summary) -> Vec<&str> {
+        r.new_lines.iter().map(|l| l.description.as_str()).collect()
+    }
+
+    #[test]
+    fn dos_tablas_con_dias_repetidos_no_duplican() {
+        let db = Db::in_memory().unwrap();
+        // Dos taxis iguales el mismo día son dos.
+        let first = [("2026-01-05", "TAXI", -1_000), ("2026-01-05", "TAXI", -1_000), ("2026-01-06", "ANA", 5_000)];
+        assert_eq!(import(&db, &table(None, &first)).unwrap().created, 3);
+        let account = accounts::list(&db).unwrap().remove(0);
+        assert_eq!((account.name.as_str(), account.number.as_deref()), ("Scotiabank", None));
+        let second = [("2026-01-05", "TAXI", -1_000), ("2026-01-05", "TAXI", -1_000), ("2026-01-06", "ANA", 5_000), ("2026-01-07", "TAXI", -1_000)];
+        let r = import(&db, &table(Some(&account.id), &second)).unwrap();
+        assert_eq!((r.existing, r.created, r.new_lines[0].date), (3, 1, d("2026-01-07")));
+        // Una que empieza después no confunde su primer taxi con el del día anterior.
+        let third = [("2026-01-08", "TAXI", -1_000), ("2026-01-09", "LUZ", -7_000)];
+        assert_eq!(import(&db, &table(Some(&account.id), &third)).unwrap().created, 2);
+        assert_eq!(import(&db, &table(Some(&account.id), &third)).unwrap().created, 0);
+        assert_eq!(list(&db, &Filter::default()).unwrap().len(), 6);
+    }
+
+    #[test]
+    fn una_tabla_y_un_pdf_de_la_misma_cuenta_no_se_repiten() {
+        let pdf = statement(AccountBank::Bcp, &[("2026-01-10", "TAMBO", -2_500), ("2026-01-31", "TAMBO", -2_500), ("2026-01-31", "ITF 0.005%", -5)]);
+        let rows = [("2026-01-31", "TAMBO", -2_500), ("2026-01-31", "ITF 0.005%", -5), ("2026-02-01", "TAMBO", -2_500)];
+        // Primero el PDF: la tabla solo agrega lo de febrero.
+        let db = Db::in_memory().unwrap();
+        import(&db, &pdf).unwrap();
+        let account = accounts::list(&db).unwrap().remove(0).id;
+        let bcp = |lines| AccountStatement { bank: AccountBank::Bcp, ..table(Some(&account), lines) };
+        let r = import(&db, &bcp(&rows)).unwrap();
+        assert_eq!((r.existing, r.fees, new_ones(&r)), (2, 0, vec!["TAMBO"]));
+        // Primero la tabla: el PDF agrega lo que ella no traía.
+        let db = Db::in_memory().unwrap();
+        let first = AccountStatement { bank: AccountBank::Bcp, ..table(None, &rows) };
+        assert_eq!(import(&db, &first).unwrap().created, 3);
+        let r = import(&db, &pdf).unwrap();
+        assert_eq!((r.existing, r.fees, r.new_lines.len()), (2, 0, 1));
+        assert_eq!(r.new_lines[0].date, d("2026-01-10"));
+        assert_eq!(accounts::list(&db).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn una_tabla_reconoce_lo_que_ya_llego_por_correo() {
+        let db = Db::in_memory().unwrap();
+        has(&db, "2026-01-05", -2_500, Some("Scotiabank"), "Bodega Norte");
+        let r = import(&db, &table(None, &[("2026-01-06", "BODEGA NORTE LIMA", -2_500), ("2026-01-06", "LUZ", -7_000)])).unwrap();
+        assert_eq!((r.existing, new_ones(&r)), (1, vec!["LUZ"]));
     }
 }
