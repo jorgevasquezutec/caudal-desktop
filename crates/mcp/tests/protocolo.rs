@@ -139,6 +139,10 @@ async fn responde_con_cifras_exactas() {
     let range = json!({"from": "2026-07-15", "to": "2026-07-15", "limit": 1});
     let one = call(&c, "buscar_movimientos", range).await.unwrap();
     assert_eq!((one["count"].as_i64(), one["total"].as_i64()), (Some(1), Some(3)));
+    // Las sumas vienen hechas: la de lo que se muestra y la de todo lo que calza.
+    assert_eq!(one["sumOfTotal"]["PEN"]["expense"], "40.50");
+    let shown = &one["movements"][0];
+    assert_eq!(one["sumOfThese"]["PEN"][shown["kind"].as_str().unwrap()], shown["amount"]);
 
     let by_category = json!({"from": "2026-07-01", "to": "2026-07-31"});
     let totals = call(&c, "gasto_por_categoria", by_category).await.unwrap();

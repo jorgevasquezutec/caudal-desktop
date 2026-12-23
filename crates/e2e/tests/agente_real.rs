@@ -99,7 +99,8 @@ fn interpreta_documentos_y_responde() {
     let saved = movements::list(&db, &Filter::default()).unwrap();
     assert!(saved.iter().all(|m| m.kind == MovementKind::Expense), "{saved:?}");
 
-    app.go("asistente").fill("Tu pregunta", "¿Cuánto suman en soles mis dos últimos gastos? Responde solo el total.").click("Enviar");
-    wait(&mut app, "responder una pregunta", |app, _| app.text().contains("153.40"));
+    app.go("asistente");
+    say(&mut app, "¿Cuánto suman en soles mis dos últimos gastos? Responde solo el total.");
+    assert!(app.text().contains("153.40"), "sumó mal: {}", app.text());
     assert_eq!(movements::count(&db, &Filter::default()).unwrap(), 2);
 }

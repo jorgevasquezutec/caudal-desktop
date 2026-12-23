@@ -144,6 +144,11 @@ fn slices(total: Cents, list: &[Slice]) -> Vec<Value> {
         .collect()
 }
 
+/// Lo gastado y lo recibido por moneda, sin lo no contabilizado.
+fn sums(s: &reports::Summary) -> Value {
+    s.currencies.iter().map(|(c, t)| (c.code().to_owned(), json!({"expense": t.expense.total, "income": t.income.total}))).collect()
+}
+
 fn search(db: &Db, a: &SearchArgs) -> Result<Value> {
     let base = match (a.from, a.to) {
         (from, to) if from.is_some() || to.is_some() => {
@@ -168,11 +173,15 @@ fn search(db: &Db, a: &SearchArgs) -> Result<Value> {
         ..base
     };
     let total = movements::count(db, &filter)?;
+    let every = reports::summary(db, &filter)?;
     let rows = movements::list(db, &Filter { limit: Some(limit), ..filter })?;
     let names = reports::category_names(db)?;
     Ok(json!({
         "count": rows.len(),
         "total": total,
+        // Ya sumado: un modelo chico se equivoca hasta con dos montos.
+        "sumOfThese": sums(&reports::summarize(&rows, &names)),
+        "sumOfTotal": sums(&every),
         "movements": rows.iter().map(|m| row(m, &names)).collect::<Vec<_>>(),
     }))
 }
@@ -343,7 +352,7 @@ impl Caudal {
 
     #[tool(
         name = "buscar_movimientos",
-        description = "Movimientos uno por uno, del más reciente al más antiguo, con filtros opcionales. «total» dice cuántos hay aunque se muestren menos.",
+        description = "Movimientos uno por uno, del más reciente al más antiguo, con filtros opcionales. «total» dice cuántos hay aunque se muestren menos. Trae las sumas hechas: sumOfThese es de los que se muestran y sumOfTotal de todos.",
         annotations(title = "Buscar movimientos", read_only_hint = true, open_world_hint = false)
     )]
     fn search_movements(&self, Parameters(a): Parameters<SearchArgs>) -> CallToolResult {
