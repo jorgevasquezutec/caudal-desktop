@@ -67,7 +67,7 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
 
     let (pick, tagged, toggled, removed) = (m.clone(), m.id.clone(), m.id.clone(), m.id.clone());
     let question = format!(
-        "{title} · {}. Se borra para siempre y no se puede deshacer. Si solo no quieres que sume, usa «No contabilizar».",
+        "{title} · {}. Podrás deshacerlo justo después. Si solo no quieres que sume, usa «No contabilizar».",
         format_money(m.currency, m.amount)
     );
     rsx! {

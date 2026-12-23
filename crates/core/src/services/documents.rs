@@ -18,6 +18,10 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
+/// Cuánto de un documento lee el agente por vez: recortan las respuestas largas, y
+/// es mejor por partes que cortado.
+pub const PAGE_CHARS: usize = 20_000;
+
 /// Alcanza para miles de filas. Si algo lo pasa, se dice en el propio texto.
 const MAX_BODY_CHARS: usize = 1_000_000;
 const CUT: &str = "\n\n[Caudal guardó solo hasta aquí: el documento es más largo. Divídelo para leer el resto.]";

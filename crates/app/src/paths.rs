@@ -1,5 +1,6 @@
 //! Dónde vive todo: una sola carpeta por persona, fácil de respaldar.
 
+use caudal_core::error::Error;
 use caudal_core::Db;
 use std::path::{Path, PathBuf};
 
@@ -16,9 +17,18 @@ pub fn database() -> PathBuf {
 }
 
 /// Abre la base; la primera vez también crea la carpeta.
+pub fn try_open_database() -> Result<Db, Error> {
+    std::fs::create_dir_all(data_dir())?;
+    Db::open(&database()).map(ready)
+}
+
 pub fn open_database() -> Result<Db, String> {
-    std::fs::create_dir_all(data_dir()).map_err(|e| e.to_string())?;
-    Db::open(&database()).map(ready).map_err(|e| e.to_string())
+    try_open_database().map_err(|e| e.to_string())
+}
+
+/// Empieza sin datos, porque la persona lo pidió. Las copias se quedan.
+pub fn start_over() -> Result<Db, String> {
+    Db::start_over(&database()).map(ready).map_err(|e| e.to_string())
 }
 
 /// Pone una copia en lugar de una base que no abre. La que no abre se aparta.

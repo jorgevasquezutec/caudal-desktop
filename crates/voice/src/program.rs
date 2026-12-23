@@ -55,7 +55,7 @@ impl Program {
             let last = said.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no dijo por qué");
             return Err(Failure::Other(format!("Tu whisper no pudo: {}", last.chars().take(200).collect::<String>())));
         }
-        whisper::clean(&text?).ok_or(Failure::NothingHeard)
+        whisper::clean(&text?, hint).ok_or(Failure::NothingHeard)
     }
 }
 

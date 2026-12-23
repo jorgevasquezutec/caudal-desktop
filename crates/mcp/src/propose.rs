@@ -18,9 +18,10 @@ use rmcp::service::RequestContext;
 use rmcp::{schemars, tool, tool_router, RoleServer};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::sync::PoisonError;
 
-/// Los agentes recortan las respuestas largas: mejor por partes que cortado.
-const PAGE_CHARS: usize = 20_000;
+/// Lo que se pone en documentId cuando no sale de ningún documento.
+const DICTATED: &str = "dictado";
 
 #[derive(Deserialize, schemars::JsonSchema)]
 pub struct ReadArgs {
@@ -35,7 +36,7 @@ pub struct ReadArgs {
 #[serde(rename_all = "camelCase")]
 #[schemars(inline)]
 pub struct MovementItem {
-    /// income = ingreso, expense = gasto.
+    /// expense = la persona pagó, compró o le cobraron. income = la persona recibió dinero.
     kind: MovementKind,
     /// Siempre positivo, en la moneda del movimiento.
     amount: Cents,
@@ -58,13 +59,15 @@ pub struct MovementItem {
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MovementsArgs {
-    /// Documento del que salen. Sin él, son movimientos que la persona te dictó.
+    /// Id del documento del que salen: una llamada por documento. «dictado» si la persona te los dictó.
     document_id: Option<String>,
     /// Todos los del documento en una sola llamada (hasta 300): la siguiente los reemplaza.
     movements: Vec<MovementItem>,
     /// true = continúa la llamada anterior del mismo documento: agrega en vez de reemplazar.
     #[serde(default)]
     more: bool,
+    /// Para corregir una sola llamada anterior: el «batch» que devolvió. Las demás quedan igual.
+    replaces_batch: Option<String>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -127,7 +130,38 @@ fn proposed(n: usize) -> Value {
     json!({"proposed": n, "next": "Quedan pendientes hasta que la persona las apruebe en Caudal, en Conexiones."})
 }
 
-fn propose_movements(db: &Db, agent: Option<&str>, a: MovementsArgs) -> Result<Value> {
+/// Si no dice de qué documento sale, el documento sigue pendiente y la próxima vez
+/// se propondría lo mismo otra vez. `read` son los que leyó en esta conexión.
+fn source_document(db: &Db, given: Option<&str>, read: &[String]) -> Result<Option<String>> {
+    match given.map(str::trim).filter(|id| !id.is_empty()) {
+        Some(DICTATED) => return Ok(None),
+        Some(id) => return Ok(Some(id.to_owned())),
+        None => {}
+    }
+    let mut open = vec![];
+    for id in read {
+        let d = documents::get(db, id)?;
+        if d.status == DocumentStatus::NeedsAgent {
+            open.push(format!("{id} («{}»)", d.title()));
+        }
+    }
+    if open.is_empty() {
+        return Ok(None);
+    }
+    Err(Error::invalid(format!(
+        "Falta documentId. Haz una llamada por documento, cada una con el suyo: {}. Solo si la persona te los dictó, pon «{DICTATED}»",
+        open.join(", ")
+    )))
+}
+
+fn propose_movements(db: &Db, agent: Option<&str>, a: MovementsArgs, read: &[String]) -> Result<Value> {
+    if a.movements.is_empty() {
+        // Los modelos chicos mandan la lista vacía y, sin saber qué más hacer, dejan el documento a medias.
+        return Err(Error::invalid(
+            "No enviaste ningún movimiento. Si el documento no trae operaciones, llama a documento_sin_movimientos con su id y el motivo",
+        ));
+    }
+    let document_id = source_document(db, a.document_id.as_deref(), read)?;
     let mut similar = vec![];
     let names = reports::category_names(db)?;
     let mut items = vec![];
@@ -153,15 +187,20 @@ fn propose_movements(db: &Db, agent: Option<&str>, a: MovementsArgs) -> Result<V
         };
         items.push((Payload::Movement(draft), m.reason));
     }
-    let batch = Batch { agent, document_id: a.document_id.as_deref(), more: a.more };
+    let batch = Batch { agent, document_id: document_id.as_deref(), more: a.more, replaces: a.replaces_batch.as_deref() };
     let (saved, replaced) = proposals::propose(db, batch, items)?;
     let mut out = proposed(saved.len());
+    let id = &saved[0].batch_id;
+    out["batch"] = json!(id);
     if replaced > 0 {
         out["replaced"] = json!(replaced);
     }
     if !similar.is_empty() {
         out["possibleDuplicates"] = json!(similar);
-        out["hint"] = json!("Si alguno ya existe, vuelve a proponer el documento sin él; la llamada nueva reemplaza a esta.");
+        out["hint"] = json!(format!(
+            "Si alguno ya existe, repite esta llamada sin él y con replacesBatch «{id}»: reemplaza solo a esta. \
+             Si ya existían todos, llama a documento_sin_movimientos."
+        ));
     }
     Ok(out)
 }
@@ -190,12 +229,13 @@ impl Caudal {
         self.run(|db| {
             let d = documents::get(db, &a.id)?;
             let mut info = heading(&d);
+            self.read.lock().unwrap_or_else(PoisonError::into_inner).push(d.id.clone());
             if let (true, Some(path)) = (d.is_image(), &d.path) {
                 let bytes = std::fs::read(self.data_dir.join(path))?;
                 let image = base64::engine::general_purpose::STANDARD.encode(bytes);
                 return Ok(vec![ContentBlock::text(info.to_string()), ContentBlock::image(image, d.content_type)]);
             }
-            let page: String = d.body.chars().skip(a.offset).take(PAGE_CHARS).collect();
+            let page: String = d.body.chars().skip(a.offset).take(documents::PAGE_CHARS).collect();
             let next = a.offset + page.chars().count();
             if next < d.body.chars().count() {
                 info["nextOffset"] = json!(next);
@@ -218,7 +258,8 @@ impl Caudal {
         Parameters(a): Parameters<MovementsArgs>,
         ctx: RequestContext<RoleServer>,
     ) -> CallToolResult {
-        self.json(|db| propose_movements(db, agent_name(&ctx).as_deref(), a))
+        let read = self.read.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        self.json(|db| propose_movements(db, agent_name(&ctx).as_deref(), a, &read))
     }
 
     #[tool(

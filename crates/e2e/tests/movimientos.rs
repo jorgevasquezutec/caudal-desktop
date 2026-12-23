@@ -41,6 +41,28 @@ fn registra_un_gasto_y_un_ingreso_en_dolares() {
 }
 
 #[test]
+fn si_llega_un_correo_no_se_cierra_la_ficha_que_se_edita() {
+    // Una página exacta: el que llegue empuja al último fuera de lo que se ve.
+    let mut app = App::open(|db| (0..60).for_each(|i| drop(expense(db, 100 + i, &format!("TIENDA {i}")))));
+    app.go("movimientos").see("TIENDA");
+    app.js("[...document.querySelectorAll('tr[id^=\"fila-\"]')].at(-1).click()");
+    app.see("Editar movimiento").fill("Comercio", "Lo que estaba escribiendo");
+    let db = app.db();
+    let mut late = NewMovement::expense(Cents(999));
+    late.counterparty = Some("RECIEN LLEGADO".into());
+    late.occurred_at = Some(lima_noon(db.today()) + chrono::Duration::minutes(1));
+    movements::create(&db, late).unwrap();
+    // La lista queda detrás de la ficha: se mira en la página, no en lo que se ve.
+    let arrived = (0..200).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        app.js("return document.body.textContent.includes('RECIEN LLEGADO')") == true
+    });
+    assert!(arrived, "el correo nuevo entra a la lista");
+    app.see("Editar movimiento").click("Guardar cambios").see("Cambios guardados");
+    assert!(all(&db).iter().any(|m| m.counterparty.as_deref() == Some("Lo que estaba escribiendo")));
+}
+
+#[test]
 fn filtra_por_texto_tipo_y_fecha() {
     // A fin de mes: los datos de ejemplo de los últimos días caen en el mismo.
     let mut app = App::open_with(caudal_e2e::demo, &[("CAUDAL_E2E_NOW", "2026-12-23T15:00:00Z")]);

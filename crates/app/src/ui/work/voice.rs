@@ -1,5 +1,6 @@
 //! Hablarle al asistente: del micrófono al chat. Lo dicho se escribe aquí mismo y
 //! se envía como si se hubiera tecleado; la persona lo ve en la conversación.
+//! Solo se envía si tocó «Listo»: un micrófono olvidado oye lo que no era para nadie.
 
 use super::Work;
 use caudal_voice::{Engine, Failure, Recording, Whisper, HINT, MAX_SECONDS};
@@ -17,6 +18,15 @@ pub enum Voice {
     /// `level` va de 0 a 1.
     Listening { seconds: u32, level: f32 },
     Writing,
+}
+
+/// Cuánto se escucha sin que nadie toque «Listo».
+fn limit() -> u64 {
+    #[cfg(feature = "e2e")]
+    if let Some(seconds) = std::env::var("CAUDAL_E2E_VOZ_SEGUNDOS").ok().and_then(|s| s.parse().ok()) {
+        return seconds;
+    }
+    MAX_SECONDS.into()
 }
 
 fn broken(e: JoinError) -> Failure {
@@ -39,7 +49,12 @@ impl Work {
             self.voice.set(Voice::Off);
             self.talking.set(None);
             match result {
-                Ok(text) => self.ask(text),
+                Ok(text) if *self.said.peek() => self.ask(text),
+                Ok(text) => {
+                    let before = self.draft.take();
+                    self.draft.set(format!("{before} {text}").trim().to_owned());
+                    self.app.notify("Dejé de escuchar porque pasó mucho tiempo. Revisa lo que quedó escrito antes de enviarlo.");
+                }
                 Err(e) => self.app.error(e.to_string()),
             }
         });
@@ -57,7 +72,7 @@ impl Work {
             Engine::Installed(_) => None,
         };
         let start = Instant::now();
-        while !*self.said.peek() && start.elapsed().as_secs() < u64::from(MAX_SECONDS) {
+        while !*self.said.peek() && start.elapsed().as_secs() < limit() {
             self.voice.set(Voice::Listening { seconds: start.elapsed().as_secs() as u32, level: recording.level() });
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -76,6 +91,14 @@ impl Work {
     /// Ya terminó de hablar.
     pub fn finish_talking(mut self) {
         self.said.set(true);
+    }
+
+    /// Salió de la conversación: no se sigue oyendo sin que se vea. Lo que ya terminó
+    /// de decir sí se escribe y se envía.
+    pub fn leave_talk(self) {
+        if *self.voice.peek() != Voice::Writing {
+            self.stop_talking();
+        }
     }
 
     /// Apaga el micrófono y olvida lo dicho.

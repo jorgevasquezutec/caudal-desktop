@@ -146,7 +146,7 @@ async fn sync_one(
     let started = db.now();
     let senders = senders(db);
     // De los remitentes agregados después falta todo el historial, no solo lo nuevo.
-    let (seen, fresh): (Vec<&String>, Vec<_>) = senders.iter().partition(|s| mailbox.senders.contains(s));
+    let (fresh, seen): (Vec<&String>, Vec<_>) = senders.iter().partition(|s| mailbox.needs_history(s));
     let recent = remote.list(&seen, mailbox.synced_through.map(|t| t - OVERLAP)).await?;
     let history = remote.list(&fresh, None).await?;
     let prefix = mailbox.prefix();

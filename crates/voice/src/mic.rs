@@ -160,7 +160,7 @@ fn volume(samples: &[f32]) -> f32 {
 
 /// Mira de a quintos de segundo: una frase corta entre silencios también cuenta.
 fn has_speech(audio: &[f32]) -> bool {
-    let volumes = || audio.chunks_exact(RATE as usize / 5).map(volume);
+    let volumes = || audio.as_chunks::<{ RATE as usize / 5 }>().0.iter().map(|c| volume(c));
     let (quietest, loudest) = (volumes().fold(f32::MAX, f32::min), volumes().fold(0.0, f32::max));
     loudest >= QUIET && loudest > quietest * SPEECH_VARIES
 }

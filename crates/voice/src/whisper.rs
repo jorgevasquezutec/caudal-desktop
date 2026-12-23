@@ -53,29 +53,64 @@ impl Whisper {
         for segment in state.as_iter().filter(|s| s.no_speech_probability() < NO_SPEECH) {
             text.push_str(&segment.to_str_lossy().map_err(other)?);
         }
-        clean(&text).ok_or(Failure::NothingHeard)
+        clean(&text, hint).ok_or(Failure::NothingHeard)
     }
 }
 
-/// Quita lo que Whisper inventa cuando solo hay ruido: créditos de subtítulos y
-/// acotaciones entre corchetes.
-pub(crate) fn clean(text: &str) -> Option<String> {
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let lower = text.to_lowercase();
-    let made_up = ["amara.org", "subtítulos", "gracias por ver", "suscríbete", "www."].iter().any(|s| lower.contains(s));
-    let aside = text.starts_with(['[', '(', '*']) && text.ends_with([']', ')', '*']);
-    (text.chars().any(char::is_alphanumeric) && !made_up && !aside).then_some(text)
+/// Quita las frases que Whisper inventa cuando solo hay ruido (créditos de
+/// subtítulos, acotaciones entre corchetes, la propia `hint`) y deja las demás.
+pub(crate) fn clean(text: &str, hint: &str) -> Option<String> {
+    let mut kept = String::new();
+    let mut sentence = vec![];
+    let mut words = text.split_whitespace().peekable();
+    while let Some(word) = words.next() {
+        sentence.push(word);
+        if word.ends_with(['.', '!', '?', ']', ')']) || words.peek().is_none() {
+            let said = std::mem::take(&mut sentence).join(" ");
+            if !made_up(&said, hint) {
+                kept.extend((!kept.is_empty()).then_some(' '));
+                kept.push_str(&said);
+            }
+        }
+    }
+    kept.chars().any(char::is_alphanumeric).then_some(kept)
+}
+
+fn made_up(sentence: &str, hint: &str) -> bool {
+    let words = |s: &str| -> Vec<String> {
+        s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect()
+    };
+    let (lower, said) = (sentence.to_lowercase(), words(sentence));
+    let credits = said.first().is_some_and(|w| w == "subtítulos")
+        || ["amara.org", "gracias por ver", "suscríbete", "www."].iter().any(|s| lower.contains(s));
+    let aside = sentence.starts_with(['[', '(', '*']) && sentence.ends_with([']', ')', '*']);
+    let echo = said.len() >= 4 && words(hint).windows(said.len()).any(|w| w == said);
+    credits || aside || echo
 }
 
 #[cfg(test)]
 mod tests {
     use super::clean;
+    use crate::HINT;
 
     #[test]
     fn descarta_lo_que_whisper_inventa_con_el_ruido() {
-        assert_eq!(clean("  Gasté 25 soles \n en taxi. ").as_deref(), Some("Gasté 25 soles en taxi."));
-        for nothing in ["", " . ", "[Música]", "(aplausos)", "Subtítulos realizados por la comunidad de Amara.org", "¡Gracias por ver el video!", "¡Suscríbete!"] {
-            assert_eq!(clean(nothing), None, "{nothing}");
+        assert_eq!(clean("  Gasté 25 soles \n en taxi. ", HINT).as_deref(), Some("Gasté 25 soles en taxi."));
+        let echo = "Gasté S/ 37.15 en Tambo con Yape y 1730 soles en Uber con Plin.";
+        for nothing in ["", " . ", "[Música]", "(aplausos)", "Subtítulos realizados por la comunidad de Amara.org", "¡Gracias por ver el video!", "¡Suscríbete!", echo, HINT] {
+            assert_eq!(clean(nothing, HINT), None, "{nothing}");
+        }
+    }
+
+    #[test]
+    fn lo_inventado_al_final_no_se_lleva_lo_que_si_se_dijo() {
+        for (heard, said) in [
+            ("Gasté 80 soles en farmacia. Gracias por ver el video", "Gasté 80 soles en farmacia."),
+            ("[Música] Pagué S/. 49.90 de luz. ¡Suscríbete!", "Pagué S/. 49.90 de luz."),
+            ("Pagué 30 soles por los subtítulos de un video", "Pagué 30 soles por los subtítulos de un video"),
+            ("Gasté 25 soles en Tambo con Yape.", "Gasté 25 soles en Tambo con Yape."),
+        ] {
+            assert_eq!(clean(heard, HINT).as_deref(), Some(said));
         }
     }
 }

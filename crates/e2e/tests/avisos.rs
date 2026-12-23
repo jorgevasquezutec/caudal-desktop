@@ -18,8 +18,10 @@ fn avisa_una_sola_vez_que_un_pago_a_cuenta_vence() {
     assert!(alert.starts_with("Tu pago a cuenta de noviembre vence en 4 días"), "{alert}");
     assert!(alert.contains("800.00"), "{alert}");
 
+    // Se anota después de mostrarlo: cerrar justo en medio lo repetiría, que es mejor que perderlo.
+    app.until("queda anotado que ya avisó", |db| taxes::pending_reminders(db).unwrap().is_empty());
+
     app.reopen();
-    // El respaldo del día va antes que los avisos: si ya está, la ronda empezó.
     app.see("Resumen");
     std::thread::sleep(std::time::Duration::from_secs(2));
     assert!(!app.data_dir().join("aviso.txt").exists(), "no debe repetir el aviso");

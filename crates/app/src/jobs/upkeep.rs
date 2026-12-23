@@ -1,7 +1,8 @@
 //! Lo que se mantiene al día solo, al abrir la app y cada hora.
 
 use crate::alerts;
-use caudal_core::services::{fx, recurring, taxes};
+use caudal_core::services::movements::{self, Filter};
+use caudal_core::services::{fx, proposals, recurring, taxes};
 use caudal_core::Db;
 use caudal_net::fx::Sunat;
 use std::path::{Path, PathBuf};
@@ -31,6 +32,10 @@ fn daily_backup(db: &Db, data_dir: &Path) -> caudal_core::Result<()> {
     if !path.exists() {
         std::fs::create_dir_all(backups_dir(data_dir))?;
         db.backup_to(&path)?;
+        // Una base sin movimientos no desplaza a las copias que sí tienen.
+        if movements::count(db, &Filter::default())? == 0 {
+            return Ok(());
+        }
         for old in backups(data_dir).into_iter().skip(COPIES) {
             std::fs::remove_file(old)?;
         }
@@ -71,6 +76,7 @@ pub async fn round(db: Db, data_dir: PathBuf) -> Result<(), String> {
     let results = [
         daily_backup(&db, &data_dir),
         recurring::materialize_all(&db).map(drop),
+        proposals::close_documents(&db),
         tax_reminders(&db),
         exchange_rates(&db).await,
     ];

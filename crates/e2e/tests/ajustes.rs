@@ -100,8 +100,37 @@ fn si_la_base_no_abre_se_vuelve_a_una_copia() {
     std::fs::write(dir.join("caudal.db"), "basura ".repeat(5_000)).unwrap();
     app.reopen();
     app.see("No se pudo abrir tu base de datos").click("Intentar otra vez").see("No se pudo abrir");
-    app.click(&format!("Restaurar caudal-{today}")).see("Resumen");
+    let copy = format!("Restaurar caudal-{today}");
+    app.click(&copy).see("no estará").click("Cancelar").see("Puedes volver a una copia");
+    app.click(&copy).click("Sí, continuar").see("Resumen");
     app.go("movimientos").see("CAFE DEL PARQUE");
     let aside = std::fs::read_dir(&dir).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("caudal-apartada"));
     assert!(aside, "lo dañado no se borra");
+
+    // Un archivo de 0 bytes parece una base nueva: no se abre como si nunca hubiera habido datos.
+    let empty = |app: &mut App| {
+        app.close();
+        for (name, data) in [("caudal.db", Some("")), ("caudal.db-wal", None), ("caudal.db-shm", None)] {
+            match data {
+                Some(data) => std::fs::write(dir.join(name), data).unwrap(),
+                None => drop(std::fs::remove_file(dir.join(name))),
+            }
+        }
+        app.reopen();
+        app.see("No encuentro tus datos");
+    };
+    empty(&mut app);
+    app.click(&copy).click("Sí, continuar").see("Resumen").go("movimientos").see("CAFE DEL PARQUE");
+    empty(&mut app);
+    app.click("Empezar de cero").see("¿Empezar sin ningún movimiento?").click("Sí, continuar").see("Resumen");
+    app.go("movimientos").dont_see("CAFE DEL PARQUE");
+}
+
+#[test]
+fn si_los_datos_estan_bien_no_ofrece_reemplazarlos() {
+    let mut app = App::open(demo);
+    app.db().conn.pragma_update(None, "user_version", 999).unwrap();
+    app.close();
+    app.reopen();
+    app.see("más nueva de Caudal").see("Tus datos siguen ahí").dont_see("Elegir otra copia").see("Intentar otra vez");
 }

@@ -197,11 +197,41 @@ async fn interpreta_un_correo_y_solo_deja_propuestas() {
     let again = unknown_mail(&db, "2", "<p>Pagaste S/ 45.00</p>");
     let warned = call(&c, "proponer_movimientos", json!({"documentId": again, "movements": [item]})).await.unwrap();
     assert_eq!(warned["possibleDuplicates"][0]["existing"]["id"], json!(m.id));
+    // Todos ya existían: se retira lo propuesto.
+    call(&c, "documento_sin_movimientos", json!({"documentId": again, "reason": "Ya estaba"})).await.unwrap();
+    assert_eq!(proposals::count_pending(&db).unwrap(), 0);
 
     let category = json!({"items": [{"movementId": m.id, "category": "Salud"}]});
     call(&c, "proponer_categorias", category).await.unwrap();
     call(&c, "proponer_regla", json!({"keyword": "tienda", "category": "Salud"})).await.unwrap();
     assert_eq!(movements::get(&db, &m.id).unwrap().category_id, m.category_id);
+}
+
+#[tokio::test]
+async fn cada_propuesta_dice_de_que_documento_sale() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(dir.path());
+    let doc = unknown_mail(&db, "1", "<p>Pagaste S/ 45.00</p>");
+    let c = connect(dir.path(), Mode::Propose).await;
+    let item = |amount: f64| json!({"kind": "expense", "amount": amount, "currency": "PEN", "date": "2026-07-14"});
+    // Sin haber leído ninguno, es algo que la persona le dictó.
+    call(&c, "proponer_movimientos", json!({"movements": [item(10.0)]})).await.unwrap();
+
+    // Si lo olvida, el documento seguiría pendiente y se propondría otra vez.
+    call(&c, "leer_documento", json!({"id": doc})).await.unwrap();
+    let e = call(&c, "proponer_movimientos", json!({"movements": [item(45.0)]})).await.unwrap_err();
+    assert!(e.contains("Falta documentId") && e.contains(&doc), "{e}");
+    call(&c, "proponer_movimientos", json!({"documentId": "dictado", "movements": [item(12.0)]})).await.unwrap();
+    assert_eq!(documents::get(&db, &doc).unwrap().status, DocumentStatus::NeedsAgent);
+
+    // Uno largo, en dos llamadas: corregir la segunda no toca la primera.
+    call(&c, "proponer_movimientos", json!({"documentId": doc, "movements": [item(45.0)]})).await.unwrap();
+    let second = json!({"documentId": doc, "more": true, "movements": [item(46.0), item(47.0)]});
+    let batch = call(&c, "proponer_movimientos", second).await.unwrap()["batch"].clone();
+    let fixed = json!({"documentId": doc, "replacesBatch": batch, "movements": [item(46.0)]});
+    assert_eq!(call(&c, "proponer_movimientos", fixed).await.unwrap()["replaced"], 2);
+    assert_eq!(proposals::count_pending(&db).unwrap(), 4);
+    call(&c, "proponer_movimientos", json!({"movements": [item(13.0)]})).await.unwrap();
 }
 
 #[tokio::test]
@@ -211,6 +241,8 @@ async fn descarta_publicidad_y_pagina_los_documentos_largos() {
     let promo = unknown_mail(&db, "promo", "<p>50 % de descuento</p>");
     let long = unknown_mail(&db, "largo", &"<p>línea ñandú</p>".repeat(2_500));
     let c = connect(dir.path(), Mode::Propose).await;
+    let empty = call(&c, "proponer_movimientos", json!({"documentId": promo, "movements": []})).await.unwrap_err();
+    assert!(empty.contains("documento_sin_movimientos"), "le dice qué hacer: {empty}");
     call(&c, "documento_sin_movimientos", json!({"documentId": promo, "reason": "Publicidad"})).await.unwrap();
     assert_eq!(documents::get(&db, &promo).unwrap().status, DocumentStatus::Ignored);
 

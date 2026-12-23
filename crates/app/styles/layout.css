@@ -46,3 +46,10 @@
   margin: 0 auto;
   padding: var(--spacing-xl);
 }
+
+.broken__body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--spacing-md);
+}

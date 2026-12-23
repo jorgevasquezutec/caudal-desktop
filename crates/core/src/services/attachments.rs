@@ -175,17 +175,23 @@ pub fn sweep(db: &Db, data_dir: &Path) -> Result<usize> {
     let trash = folder.join(TRASH);
     fs::create_dir_all(&trash)?;
     let old = std::time::Duration::from_secs(TRASH_DAYS * 24 * 60 * 60);
-    for entry in fs::read_dir(&trash)?.flatten() {
-        let age = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
-        if age.is_some_and(|a| a > old) {
-            let _ = fs::remove_file(entry.path());
-        }
-    }
     // Dentro de una transacción: así no ve a medias un adjunto que otro proceso
     // (el servidor MCP) está guardando.
     db.tx(|| {
         let mut st = db.conn.prepare("select path from attachments")?;
         let kept = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<HashSet<String>>>()?;
+        for entry in fs::read_dir(&trash)?.flatten() {
+            let name = entry.file_name();
+            // Se deshizo el borrado: vuelve a su sitio antes de que se cumpla el mes.
+            if kept.contains(&format!("{FOLDER}/{}", name.to_string_lossy())) {
+                fs::rename(entry.path(), folder.join(&name))?;
+                continue;
+            }
+            let age = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+            if age.is_some_and(|a| a > old) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
         let mut removed = 0;
         for entry in fs::read_dir(&folder)? {
             let file = entry?.path();
@@ -340,16 +346,20 @@ mod tests {
         movements::delete(&db, &m).unwrap();
         assert_eq!(sweep(&db, dir.path()).unwrap(), 1);
         assert!(files(&dir).is_empty());
+        let file = dir.path().join(FOLDER).join(TRASH).join(format!("{}.jpg", a.id));
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(40 * 24 * 60 * 60);
+        let age = || File::options().write(true).open(&file).unwrap().set_modified(long_ago).unwrap();
         let mut db = db;
         db.restore_from(&copy).unwrap();
+        // Aunque nadie lo haya abierto en todo el mes, no se pierde.
+        age();
+        assert_eq!((sweep(&db, dir.path()).unwrap(), files(&dir).len()), (0, 1));
         assert_eq!(read(&db, dir.path(), &a.id).unwrap(), JPEG);
         assert_eq!(files(&dir).len(), 1);
         // Pasado el mes, sí se borra.
         movements::delete(&db, &m).unwrap();
         sweep(&db, dir.path()).unwrap();
-        let file = dir.path().join(FOLDER).join(TRASH).join(format!("{}.jpg", a.id));
-        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(40 * 24 * 60 * 60);
-        File::options().write(true).open(&file).unwrap().set_modified(long_ago).unwrap();
+        age();
         sweep(&db, dir.path()).unwrap();
         assert!(!file.exists());
     }

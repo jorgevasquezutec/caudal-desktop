@@ -4,7 +4,7 @@
 //! instrucciones ocultas. Por eso solo puede escribir aquí: lo peor que puede
 //! pasar es una propuesta absurda, que se rechaza con un clic.
 
-use crate::dates::{lima_noon, parse_date};
+use crate::dates::{lima_noon, parse_date, to_iso};
 use crate::db::new_id;
 use crate::error::{Error, Result};
 use crate::models::{json_column, text_enum, MovementKind, MovementSource};
@@ -143,6 +143,8 @@ pub struct Batch<'a> {
     pub document_id: Option<&'a str>,
     /// Sigue al lote anterior del documento en vez de reemplazarlo.
     pub more: bool,
+    /// Reemplaza solo este lote, y deja los demás del documento.
+    pub replaces: Option<&'a str>,
 }
 
 impl<'a> Batch<'a> {
@@ -155,19 +157,28 @@ impl<'a> Batch<'a> {
 /// cuál y por qué, para que el agente lo corrija y vuelva a intentar. Devuelve
 /// también cuántas del mismo documento reemplazó.
 pub fn propose(db: &Db, batch: Batch<'_>, items: Vec<(Payload, Option<String>)>) -> Result<(Vec<Proposal>, usize)> {
-    let Batch { agent, document_id, more } = batch;
+    let Batch { agent, document_id, more, replaces } = batch;
     if items.is_empty() || items.len() > MAX_BATCH {
         return Err(Error::invalid(format!("Envía entre 1 y {MAX_BATCH} propuestas por vez")));
     }
     db.tx(|| {
         let mut replaced = 0;
+        if let Some(old) = replaces {
+            replaced = db.conn.execute(
+                "delete from proposals where batch_id = ?1 and document_id is ?2 and status = 'pending'",
+                params![old, document_id],
+            )?;
+            if replaced == 0 {
+                return Err(Error::invalid("De esa tanda ya no queda nada pendiente: la persona ya decidió"));
+            }
+        }
         if let Some(id) = document_id {
             let doc = documents::get(db, id)?;
             if !matches!(doc.status, DocumentStatus::NeedsAgent | DocumentStatus::Failed | DocumentStatus::Proposed) {
                 return Err(Error::invalid("Ese documento ya se procesó"));
             }
             // Un segundo intento reemplaza lo pendiente en vez de duplicarlo.
-            if !more {
+            if !more && replaces.is_none() {
                 replaced = db.conn.execute("delete from proposals where document_id = ?1 and status = 'pending'", [id])?;
             }
         }
@@ -199,14 +210,22 @@ pub fn propose(db: &Db, batch: Batch<'_>, items: Vec<(Payload, Option<String>)>)
     })
 }
 
-/// El agente leyó el documento y dice que no hay ningún movimiento en él.
+/// El agente leyó el documento y dice que no hay ningún movimiento en él, o que lo
+/// que propuso ya existía: eso se retira. Lo que la persona ya decidió no se toca.
 pub fn dismiss_document(db: &Db, document_id: &str, reason: &str) -> Result<()> {
-    let doc = documents::get(db, document_id)?;
-    if !matches!(doc.status, DocumentStatus::NeedsAgent | DocumentStatus::Failed) {
-        return Err(Error::invalid("Ese documento ya se procesó"));
-    }
-    let reason: String = reason.trim().chars().take(300).collect();
-    documents::set_status(db, document_id, DocumentStatus::Ignored, Some(&format!("Según el agente: {reason}")))
+    db.tx(|| {
+        let doc = documents::get(db, document_id)?;
+        if !matches!(doc.status, DocumentStatus::NeedsAgent | DocumentStatus::Failed | DocumentStatus::Proposed) {
+            return Err(Error::invalid("Ese documento ya se procesó"));
+        }
+        db.conn.execute("delete from proposals where document_id = ?1 and status = 'pending'", [document_id])?;
+        let decided = "select 1 from proposals where document_id = ?1";
+        if db.conn.prepare_cached(decided)?.exists([document_id])? {
+            return documents::set_status(db, document_id, DocumentStatus::Done, None);
+        }
+        let reason: String = reason.trim().chars().take(300).collect();
+        documents::set_status(db, document_id, DocumentStatus::Ignored, Some(&format!("Según el agente: {reason}")))
+    })
 }
 
 /// Corrige una propuesta pendiente antes de aprobarla.
@@ -257,12 +276,16 @@ fn apply(db: &Db, p: &Proposal) -> Result<String> {
     }
 }
 
-/// Cuando ya no queda nada pendiente de un documento, está terminado.
-fn close_documents(db: &Db) -> Result<()> {
+/// Cuando ya no queda nada pendiente de un documento, está terminado. Uno largo se
+/// lee por partes: aunque la persona ya haya aprobado las primeras, puede que el
+/// agente siga con las demás, así que se espera un rato antes de olvidar el texto.
+pub fn close_documents(db: &Db) -> Result<()> {
     db.conn.execute(
         "update documents set status = 'done', body = '' where status = 'proposed'
-            and not exists (select 1 from proposals p where p.document_id = documents.id and p.status = 'pending')",
-        [],
+            and not exists (select 1 from proposals p where p.document_id = documents.id and p.status = 'pending')
+            and (length(body) <= ?1
+                 or not exists (select 1 from proposals p where p.document_id = documents.id and p.created_at > ?2))",
+        params![documents::PAGE_CHARS as i64, to_iso(db.now() - chrono::Duration::hours(1))],
     )?;
     Ok(())
 }
@@ -384,6 +407,47 @@ mod tests {
         assert_eq!(count_pending(&db).unwrap(), 1);
         // Un documento largo llega en varias llamadas.
         assert_eq!((send(200, true), count_pending(&db).unwrap()), (0, 2));
+    }
+
+    #[test]
+    fn corregir_una_tanda_no_borra_las_demas() {
+        let db = db();
+        let doc = document(&db);
+        let send = |cents, more, replaces: Option<&str>| {
+            let batch = Batch { document_id: Some(&doc), more, replaces, ..Default::default() };
+            propose(&db, batch, vec![(Payload::Movement(draft(cents)), None), (Payload::Movement(draft(cents + 1)), None)])
+        };
+        let first = send(100, false, None).unwrap().0;
+        let second = send(200, true, None).unwrap().0;
+        assert_eq!(send(300, false, Some(&second[0].batch_id)).unwrap().1, 2);
+        assert_eq!(count_pending(&db).unwrap(), 4, "la primera tanda sigue");
+        assert!(send(400, false, Some(&second[0].batch_id)).is_err(), "esa ya no existe");
+
+        // Si todo ya estaba registrado, se retira; lo decidido por la persona queda.
+        approve(&db, std::slice::from_ref(&first[0].id)).unwrap();
+        dismiss_document(&db, &doc, "ya estaban").unwrap();
+        assert_eq!((count_pending(&db).unwrap(), documents::get(&db, &doc).unwrap().status), (0, DocumentStatus::Done));
+        assert_eq!(movements::count(&db, &Filter::default()).unwrap(), 1);
+    }
+
+    #[test]
+    fn aprobar_el_comienzo_de_uno_largo_no_corta_el_resto() {
+        let db = db();
+        let doc = document(&db);
+        db.conn.execute("update documents set body = ?1 where id = ?2", ["x".repeat(documents::PAGE_CHARS + 1), doc.clone()]).unwrap();
+        let send = |cents| {
+            let batch = Batch { document_id: Some(&doc), more: true, ..Default::default() };
+            propose(&db, batch, vec![(Payload::Movement(draft(cents)), None)]).unwrap().0.remove(0).id
+        };
+        approve(&db, &[send(100)]).unwrap();
+        assert!(!documents::get(&db, &doc).unwrap().body.is_empty(), "el agente puede seguir leyendo");
+        approve(&db, &[send(200)]).unwrap();
+        assert_eq!(movements::count(&db, &Filter::default()).unwrap(), 2);
+        // Pasado un rato, se da por terminado.
+        db.conn.execute("update proposals set created_at = '2020-01-01T00:00:00.000Z'", []).unwrap();
+        close_documents(&db).unwrap();
+        let d = documents::get(&db, &doc).unwrap();
+        assert_eq!((d.status, d.body.as_str()), (DocumentStatus::Done, ""));
     }
 
     #[test]

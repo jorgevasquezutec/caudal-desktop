@@ -44,6 +44,8 @@ pub struct Caudal {
     data_dir: PathBuf,
     /// Respuesta del chat a la que van los cambios.
     turn: String,
+    /// Los documentos que leyó quien está conectado.
+    read: Arc<Mutex<Vec<String>>>,
     router: ToolRouter<Self>,
 }
 
@@ -59,7 +61,7 @@ impl Caudal {
                 turn = id;
             }
         }
-        Self { db: Arc::new(Mutex::new(db)), data_dir: data_dir.into(), turn, router }
+        Self { db: Arc::new(Mutex::new(db)), data_dir: data_dir.into(), turn, read: Arc::default(), router }
     }
 
     /// Ejecuta sobre la base y devuelve JSON. Un error de Caudal llega al agente

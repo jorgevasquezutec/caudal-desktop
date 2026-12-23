@@ -20,7 +20,7 @@ use caudal_core::dates::{short_date, Period};
 use caudal_core::models::{Movement, MovementKind};
 use caudal_core::money::{format_money, Cents, Currency};
 use caudal_core::services::movements::{self, Bulk, Filter};
-use caudal_core::services::{categories, exclusion, export, receivables, reports, statement_pdf, tags};
+use caudal_core::services::{categories, exclusion, export, receivables, repeated, reports, statement_pdf, tags};
 use dioxus::prelude::*;
 use std::collections::HashSet;
 
@@ -30,7 +30,7 @@ const PAGE: usize = 60;
 #[component]
 pub fn MovementsTabs(active: Route) -> Element {
     let app = use_app();
-    let pending = app.read(|db| movements::count(db, &Filter { reviewed: Some(false), ..Default::default() }))?;
+    let pending = app.read(repeated::waiting)?;
     let owed = app.read(receivables::list_open)?.len();
     let counted = |label: &str, n: usize| if n > 0 { format!("{label} ({n})") } else { label.to_owned() };
     let items = vec![
@@ -139,8 +139,11 @@ pub fn Movements(query: MovementsQuery) -> Element {
         };
         Ok(movements::default_date(viewed, db.today()))
     })?;
-    let detail = open().and_then(|id| items.iter().find(|m| m.id == id).cloned());
-    let picked: Vec<Movement> = items.iter().filter(|m| selected.read().contains(&m.id)).cloned().collect();
+    // Por su id y no entre las filas que se ven: si llega un correo, todas se corren.
+    let detail = app.read(|db| Ok(open().and_then(|id| movements::get(db, &id).ok())))?;
+    let mut picked: Vec<Movement> =
+        app.read(|db| Ok(selected.read().iter().filter_map(|id| movements::get(db, id).ok()).collect()))?;
+    picked.sort_by(|a, b| (b.occurred_at, &b.id).cmp(&(a.occurred_at, &a.id)));
     let empty = if narrowed {
         "Ningún movimiento con estos filtros."
     } else if range == Range::All {

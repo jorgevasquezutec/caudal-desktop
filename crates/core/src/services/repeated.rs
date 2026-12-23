@@ -2,74 +2,126 @@
 //! llega el aviso del banco. Sin esto sumaría doble y sin avisar.
 //!
 //! Si lo creó un recurrente y el comercio coincide, se juntan solos. En los demás
-//! casos la persona decide en "Por revisar".
+//! casos se le pregunta a la persona, en "Por revisar".
 
 use super::movements::{self, get};
-use crate::dates::{from_iso, to_iso};
+use crate::dates::to_iso;
 use crate::error::{Error, Result};
 use crate::models::Movement;
 use crate::text::same_merchant;
 use crate::Db;
 use chrono::Duration;
 use rusqlite::params;
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 /// El banco cobra el fijo unos días antes o después; lo anotado a mano es casi del mismo día.
 const RECURRING_DAYS: i64 = 5;
 const NOTED_DAYS: i64 = 2;
+/// Por cuánto tiempo se pregunta por algo que ya se revisó.
+const ASK_DAYS: i64 = 60;
 
 /// Lo trajo un banco: tiene detrás un correo, un archivo o un estado de cuenta.
 const FROM_BANK: &str = "(document_id is not null or statement_ref is not null) and transfer_of is null and excluded_at is null";
 /// Nadie lo confirmó todavía con un aviso del banco.
 const NOTED: &str = "source = 'manual' and document_id is null and statement_ref is null and transfer_of is null and excluded_at is null";
 
-/// El más cercano en fecha que podría ser el mismo que `m`, entre los que cumplen `which`.
-fn closest(db: &Db, m: &Movement, which: &str) -> Result<Option<Movement>> {
+/// Los que podrían ser el mismo que `m`, entre los que cumplen `which`: primero los
+/// del mismo comercio y, entre ellos, el más cercano en fecha.
+fn alike(db: &Db, m: &Movement, which: &str) -> Result<Vec<Movement>> {
     let days = Duration::days(RECURRING_DAYS);
     let mut st = db.conn.prepare_cached(&format!(
-        "select id, occurred_at, recurring_id is not null from movements
+        "select id from movements
           where {which} and id <> ?1 and kind = ?2 and currency = ?3 and amount = ?4 and occurred_at between ?5 and ?6"
     ))?;
-    let rows = st.query_map(
-        params![m.id, m.kind, m.currency, m.amount, to_iso(m.occurred_at - days), to_iso(m.occurred_at + days)],
-        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?)),
-    )?;
-    let mut best: Option<(Duration, String)> = None;
-    for row in rows {
-        let (id, at, recurring) = row?;
-        let Some(at) = from_iso(&at) else { continue };
-        let apart = (at - m.occurred_at).abs();
-        let limit = if recurring || m.recurring_id.is_some() { RECURRING_DAYS } else { NOTED_DAYS };
-        if apart <= Duration::days(limit) && best.as_ref().is_none_or(|(d, _)| apart < *d) {
-            best = Some((apart, id));
-        }
-    }
-    best.map(|(_, id)| get(db, &id)).transpose()
+    let ids = st
+        .query_map(params![m.id, m.kind, m.currency, m.amount, to_iso(m.occurred_at - days), to_iso(m.occurred_at + days)], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    let mut found = ids.iter().map(|id| get(db, id)).collect::<Result<Vec<_>>>()?;
+    found.retain(|o| close_enough(m, o));
+    found.sort_by_key(|o| distance(m, o));
+    Ok(found)
 }
 
-/// De los que trajo un banco, cuáles parecen algo que ya estaba anotado.
-pub fn noted(db: &Db, items: &[Movement]) -> Result<HashMap<String, Movement>> {
-    let mut from_bank = db.conn.prepare_cached(&format!("select 1 from movements where id = ?1 and {FROM_BANK}"))?;
-    let mut found = HashMap::new();
-    for m in items {
-        if from_bank.exists([&m.id])? {
-            if let Some(other) = closest(db, m, NOTED)? {
-                found.insert(m.id.clone(), other);
-            }
+fn close_enough(a: &Movement, b: &Movement) -> bool {
+    let limit = if a.recurring_id.is_some() || b.recurring_id.is_some() { RECURRING_DAYS } else { NOTED_DAYS };
+    (a.occurred_at - b.occurred_at).abs() <= Duration::days(limit)
+}
+
+/// Cuanto menor, más se parecen.
+fn distance(a: &Movement, b: &Movement) -> (bool, Duration) {
+    (!same_merchant(a.counterparty.as_deref(), b.counterparty.as_deref()), (a.occurred_at - b.occurred_at).abs())
+}
+
+/// Lo que trajo un banco y lo anotado que parece ser lo mismo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pair {
+    pub from_bank: Movement,
+    pub noted: Movement,
+}
+
+/// Los que siguen sumando dos veces y nadie decidió, estén revisados o no: un
+/// recurrente nace revisado y lo aprobado a un agente también. Lo antiguo que ya se
+/// revisó no se vuelve a preguntar. Cada movimiento sale en un solo par.
+pub fn pairs(db: &Db) -> Result<Vec<Pair>> {
+    let mut st = db.conn.prepare_cached(&format!(
+        "select b.id, n.id
+           from (select * from movements where {NOTED}) n
+           join (select * from movements where {FROM_BANK}) b
+             on b.amount = n.amount and b.currency = n.currency and b.kind = n.kind
+            and b.occurred_at between strftime('%Y-%m-%dT%H:%M:%fZ', n.occurred_at, '-{RECURRING_DAYS} days')
+                                  and strftime('%Y-%m-%dT%H:%M:%fZ', n.occurred_at, '+{RECURRING_DAYS} days')
+          where (b.recurring_id is null or n.recurring_id is null)
+            and (b.reviewed_at is null or max(b.created_at, n.created_at) >= ?1)
+            and not exists (select 1 from distinct_movements d where d.from_bank = b.id and d.noted = n.id)"
+    ))?;
+    let since = to_iso(db.now() - Duration::days(ASK_DAYS));
+    let ids = st.query_map([since], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+    let mut all = vec![];
+    for (from_bank, noted) in ids {
+        let pair = Pair { from_bank: get(db, &from_bank)?, noted: get(db, &noted)? };
+        if close_enough(&pair.from_bank, &pair.noted) {
+            all.push(pair);
         }
     }
-    Ok(found)
+    all.sort_by_key(|p| distance(&p.from_bank, &p.noted));
+    let mut taken = HashSet::new();
+    all.retain(|p| {
+        let free = !taken.contains(&p.from_bank.id) && !taken.contains(&p.noted.id);
+        if free {
+            taken.extend([p.from_bank.id.clone(), p.noted.id.clone()]);
+        }
+        free
+    });
+    all.sort_by_key(|p| std::cmp::Reverse(p.from_bank.occurred_at));
+    Ok(all)
+}
+
+/// Cuánto espera una decisión en "Por revisar": lo que nadie revisó y los pares ya revisados.
+pub fn waiting(db: &Db) -> Result<usize> {
+    let unseen = movements::count(db, &movements::Filter { reviewed: Some(false), ..Default::default() })?;
+    Ok(unseen + pairs(db)?.iter().filter(|p| p.from_bank.reviewed).count())
+}
+
+/// La persona dice que son dos pagos distintos: no se le vuelve a preguntar.
+pub fn keep_both(db: &Db, from_bank: &str, noted: &str) -> Result<()> {
+    db.conn.execute("insert or ignore into distinct_movements (from_bank, noted) values (?1, ?2)", [from_bank, noted])?;
+    Ok(())
+}
+
+/// Vuelve a preguntar por ese par.
+pub fn ask_again(db: &Db, from_bank: &str, noted: &str) -> Result<()> {
+    db.conn.execute("delete from distinct_movements where from_bank = ?1 and noted = ?2", [from_bank, noted])?;
+    Ok(())
 }
 
 /// Recién creado `id`: si es un recurrente y su aviso del banco, los junta. Devuelve el que queda.
 pub(super) fn settle(db: &Db, id: &str) -> Result<String> {
     let m = get(db, id)?;
     let which = if m.recurring_id.is_some() { FROM_BANK } else { NOTED };
-    let Some(other) = closest(db, &m, which)? else { return Ok(m.id) };
-    let one_is_recurring = m.recurring_id.is_some() != other.recurring_id.is_some();
-    if !one_is_recurring || !same_merchant(m.counterparty.as_deref(), other.counterparty.as_deref()) {
-        return Ok(m.id);
-    }
+    let same = alike(db, &m, which)?.into_iter().find(|o| {
+        o.recurring_id.is_some() != m.recurring_id.is_some() && same_merchant(m.counterparty.as_deref(), o.counterparty.as_deref())
+    });
+    let Some(other) = same else { return Ok(m.id) };
     let (from_bank, noted) = if m.recurring_id.is_some() { (other, m) } else { (m, other) };
     Ok(merge(db, &from_bank.id, &noted.id)?.id)
 }
@@ -131,7 +183,7 @@ pub fn merge(db: &Db, from_bank: &str, noted: &str) -> Result<Movement> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dates::{lima_date, Period};
+    use crate::dates::{from_iso, lima_date, Period};
     use crate::models::MovementSource;
     use crate::money::Cents;
     use crate::services::movements::{Filter, NewMovement};
@@ -211,11 +263,64 @@ mod tests {
         bank(&db, 150_100, "JUAN PEREZ", 2);
         bank(&db, 150_000, "JUAN PEREZ", 12);
         assert_eq!(all(&db).len(), 4);
-        let found = noted(&db, &all(&db)).unwrap();
-        assert_eq!((found.len(), found[&transfer.id].counterparty.as_deref()), (1, Some("Alquiler")));
-        let kept = merge(&db, &transfer.id, &found[&transfer.id].id).unwrap();
+        let found = pairs(&db).unwrap();
+        assert_eq!((found.len(), &found[0].from_bank.id, found[0].noted.counterparty.as_deref()), (1, &transfer.id, Some("Alquiler")));
+        let kept = merge(&db, &transfer.id, &found[0].noted.id).unwrap();
         assert_eq!((kept.counterparty.as_deref(), all(&db).len()), (Some("Alquiler"), 3));
-        assert!(noted(&db, &all(&db)).unwrap().is_empty(), "ya confirmado, no se ofrece otra vez");
+        assert!(pairs(&db).unwrap().is_empty(), "ya confirmado, no se ofrece otra vez");
+    }
+
+    #[test]
+    fn se_pregunta_aunque_el_aviso_del_banco_ya_se_reviso() {
+        let db = db();
+        let transfer = bank(&db, 150_000, "JUAN PEREZ", 3);
+        movements::set_reviewed(&db, std::slice::from_ref(&transfer.id), true).unwrap();
+        monthly(&db, 150_000, "Alquiler", 5);
+        let found = pairs(&db).unwrap();
+        assert_eq!((found.len(), &found[0].from_bank.id), (1, &transfer.id));
+
+        keep_both(&db, &found[0].from_bank.id, &found[0].noted.id).unwrap();
+        assert!(pairs(&db).unwrap().is_empty(), "son dos pagos: no se insiste");
+        ask_again(&db, &found[0].from_bank.id, &found[0].noted.id).unwrap();
+        assert_eq!(pairs(&db).unwrap(), found);
+
+        // Meses después, lo que ya se revisó se queda como está.
+        let later = db.with_clock(|| from_iso("2026-11-20T17:00:00Z").unwrap());
+        assert!(pairs(&later).unwrap().is_empty());
+        movements::set_reviewed(&later, std::slice::from_ref(&transfer.id), false).unwrap();
+        assert_eq!(pairs(&later).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn entre_dos_del_mismo_monto_y_dia_gana_el_del_mismo_comercio() {
+        for names in [["HBO Max", "Disney"], ["Disney", "HBO Max"]] {
+            let db = db();
+            for who in names {
+                monthly(&db, 2_990, who, 5);
+            }
+            let kept = bank(&db, 2_990, "DISNEY PLUS", 5);
+            assert_eq!((kept.counterparty.as_deref(), all(&db).len()), (Some("Disney"), 2));
+            assert!(pairs(&db).unwrap().is_empty(), "HBO Max no se cruza con lo que ya es de Disney");
+        }
+        // Lo mismo si el banco llegó antes y los recurrentes se crean después.
+        let db = db();
+        bank(&db, 2_990, "DISNEY PLUS", 5);
+        monthly(&db, 2_990, "HBO Max", 5);
+        monthly(&db, 2_990, "Disney", 5);
+        assert_eq!(all(&db).len(), 2);
+    }
+
+    #[test]
+    fn cada_movimiento_se_ofrece_una_sola_vez() {
+        let db = db();
+        let mine = |day| {
+            let new = NewMovement { counterparty: Some("Pasaje".into()), occurred_at: Some(at(day)), ..NewMovement::expense(Cents(250)) };
+            movements::create(&db, new).unwrap().id
+        };
+        let (first, second) = (mine(10), mine(11));
+        let (a, b) = (bank(&db, 250, "ATU", 10).id, bank(&db, 250, "ATU", 11).id);
+        let found: Vec<_> = pairs(&db).unwrap().into_iter().map(|p| (p.from_bank.id, p.noted.id)).collect();
+        assert_eq!(found, [(b, second), (a, first)]);
     }
 
     #[test]
@@ -228,7 +333,8 @@ mod tests {
         let (near, _far) = (mine(10), mine(14));
         let paid = bank(&db, 2_500, "TAXI APP", 11);
         assert_eq!(all(&db).len(), 3, "pudieron ser dos viajes");
-        assert_eq!(noted(&db, &[paid.clone()]).unwrap()[&paid.id].id, near.id);
+        let found = pairs(&db).unwrap();
+        assert_eq!((found.len(), &found[0].from_bank.id, &found[0].noted.id), (1, &paid.id, &near.id));
         let other = bank(&db, 2_600, "TAXI APP", 10);
         assert!(merge(&db, &other.id, &near.id).is_err());
     }

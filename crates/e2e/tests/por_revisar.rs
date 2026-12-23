@@ -222,9 +222,16 @@ fn un_pago_anotado_a_mano_y_el_aviso_del_banco_se_juntan() {
         movements::create(db, bank).unwrap();
         spent(db, 900, "BODEGA", 5);
     });
-    app.see("Puede que ya lo tengas: «Almuerzo con Ana»").see("Por revisar (2)");
+    app.see("Puede que un pago esté dos veces").see("«Almuerzo con Ana» del").see("Por revisar (2)");
     app.click("Es el mismo").see("«Almuerzo con Ana» quedó una sola vez.").see("Por revisar (1)");
     assert_eq!(all(&app.db()).len(), 2);
-    app.click("Deshacer").see("Por revisar (2)").see("Puede que ya lo tengas");
+    app.click("Deshacer").see("Por revisar (2)").see("Puede que un pago esté dos veces");
+    assert_eq!(all(&app.db()).len(), 3);
+
+    // Darlos por revisados no responde la pregunta: se sigue viendo hasta decidir.
+    app.click("Marcar todo como revisado").click("Marcar todo").see("Por revisar (1)").see("Puede que un pago esté dos veces");
+    app.go("resumen").see("Tienes 1 movimiento por revisar").click("Revisar");
+    app.click("Son distintos").see("Quedan los dos: son pagos distintos.").see("Todo revisado").dont_see("Por revisar (");
+    app.click("Deshacer").see("Puede que un pago esté dos veces").click("Son distintos").see("Todo revisado");
     assert_eq!(all(&app.db()).len(), 3);
 }

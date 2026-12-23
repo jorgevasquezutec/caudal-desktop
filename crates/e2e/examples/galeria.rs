@@ -2,7 +2,7 @@
 //! `cargo run -p caudal-e2e --example galeria -- carpeta`
 
 use caudal_core::dates::lima_noon;
-use caudal_core::models::MovementKind;
+use caudal_core::models::{MovementKind, MovementSource};
 use caudal_core::money::{Cents, Percent};
 use caudal_core::services::allocations::{self, Allocation};
 use caudal_core::services::movements::{self, NewMovement};
@@ -28,6 +28,25 @@ fn seed(db: &Db) {
         add(MovementKind::Expense, days, cents, who);
     }
     add(MovementKind::Income, 6, 8_000, "Carla Medina");
+    // Anotado a mano y avisado por el banco.
+    add(MovementKind::Expense, 3, 150_000, "Alquiler");
+    let doc = caudal_core::db::new_id();
+    db.conn
+        .execute(
+            "insert into documents (id, source, external_id, content_type, received_at, status, created_at)
+             values (?1, 'email', ?1, 'text/html', ?2, 'done', ?2)",
+            [&doc, &db.now_iso()],
+        )
+        .unwrap();
+    movements::create(db, NewMovement {
+        counterparty: Some("JUAN PEREZ".into()),
+        provider: Some("BCP".into()),
+        source: MovementSource::Email,
+        occurred_at: Some(lima_noon(today - Days::new(2))),
+        document: Some((doc, 0)),
+        ..NewMovement::expense(Cents(150_000))
+    })
+    .unwrap();
 
     let first = caudal_core::dates::Period { year: today.year(), month: 1 };
     allocations::create(db, &Allocation { percent: Percent(1_000), ..Allocation::draft("Ahorro", first) }).unwrap();
@@ -67,4 +86,18 @@ fn main() {
     app.go("movimientos").see("CAFE DEL PARQUE");
     app.js("document.querySelector('tr[id^=\"fila-\"]').click()");
     shot(&mut app, "detalle");
+
+    // La base quedó en 0 bytes y hay una copia.
+    let base = app.data_dir().join("caudal.db");
+    let backups = app.data_dir().join("respaldos");
+    std::fs::create_dir_all(&backups).unwrap();
+    app.db().backup_to(&backups.join("caudal-ayer.db")).unwrap();
+    app.close();
+    for end in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(base.with_file_name(format!("caudal.db{end}")));
+    }
+    std::fs::write(&base, "").unwrap();
+    app.reopen();
+    app.see("No encuentro tus datos");
+    shot(&mut app, "sin-datos");
 }

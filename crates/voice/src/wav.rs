@@ -37,7 +37,7 @@ pub fn read(path: &Path) -> Result<Vec<f32>, Failure> {
             }
             b"data" => {
                 let (channels, rate) = format.ok_or_else(bad)?;
-                let samples = body.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / f32::from(i16::MAX));
+                let samples = body.as_chunks::<2>().0.iter().map(|b| f32::from(i16::from_le_bytes(*b)) / f32::from(i16::MAX));
                 return Ok(mic::to_mono_16k(&samples.collect::<Vec<_>>(), channels, rate));
             }
             _ => {}

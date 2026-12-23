@@ -2,14 +2,14 @@
 //! WAL permite leer mientras el otro escribe y `busy_timeout` espera el turno.
 
 use crate::dates;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::text;
 use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{de::DeserializeOwned, Serialize};
 use std::cell::Cell;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
@@ -38,8 +38,47 @@ pub struct Db {
     depth: Cell<u32>,
 }
 
+/// `caudal.db` → `caudal.db-wal`.
+fn beside(base: &Path, end: &str) -> PathBuf {
+    let mut name = base.as_os_str().to_owned();
+    name.push(end);
+    name.into()
+}
+
+/// La base son tres archivos: el principal y los dos con que SQLite trabaja.
+const PARTS: [&str; 3] = ["", "-wal", "-shm"];
+
+fn rename_database(from: &Path, to: &Path) -> std::io::Result<()> {
+    for end in PARTS {
+        match std::fs::rename(beside(from, end), beside(to, end)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// ¿Hubo datos aquí y ya no están? SQLite trata un archivo de 0 bytes como una base nueva.
+fn is_lost(path: &Path) -> bool {
+    let filled = |p: &Path| std::fs::metadata(p).is_ok_and(|m| m.len() > 0);
+    let backups = path.with_file_name(BACKUPS);
+    !filled(path)
+        && !filled(&beside(path, "-wal"))
+        && std::fs::read_dir(backups).into_iter().flatten().flatten().any(|e| {
+            let copy = e.path();
+            copy.extension().is_some_and(|x| x == "db") && filled(&copy)
+        })
+}
+
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
+        if is_lost(path) {
+            return Err(Error::Lost);
+        }
+        Self::open_or_create(path)
+    }
+
+    fn open_or_create(path: &Path) -> Result<Self> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -48,33 +87,30 @@ impl Db {
         Self::init(conn)
     }
 
+    fn set_aside(path: &Path) -> Result<PathBuf> {
+        let aside = path.with_file_name(format!("caudal-apartada-{}.db", Utc::now().timestamp()));
+        rename_database(path, &aside)?;
+        Ok(aside)
+    }
+
     /// La base de `path` no abre: la aparta, sin borrarla, y pone `copy` en su lugar.
     /// Si la copia tampoco sirve, deja todo como estaba.
     pub fn recover(path: &Path, copy: &Path) -> Result<Self> {
-        let aside = path.with_file_name(format!("caudal-apartada-{}.db", Utc::now().timestamp()));
-        let with = |base: &Path, end: &str| {
-            let mut name = base.as_os_str().to_owned();
-            name.push(end);
-            std::path::PathBuf::from(name)
-        };
-        let swap = |from: &Path, to: &Path| -> std::io::Result<()> {
-            for end in ["", "-wal", "-shm"] {
-                match std::fs::rename(with(from, end), with(to, end)) {
-                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-                    _ => {}
-                }
-            }
-            Ok(())
-        };
-        swap(path, &aside)?;
-        let restored = Self::open(path).and_then(|mut db| db.restore_from(copy).map(|()| db));
+        let aside = Self::set_aside(path)?;
+        let restored = Self::open_or_create(path).and_then(|mut db| db.restore_from(copy).map(|()| db));
         if restored.is_err() {
-            for end in ["", "-wal", "-shm"] {
-                let _ = std::fs::remove_file(with(path, end));
+            for end in PARTS {
+                let _ = std::fs::remove_file(beside(path, end));
             }
-            swap(&aside, path)?;
+            rename_database(&aside, path)?;
         }
         restored
+    }
+
+    /// Una base nueva aunque haya copias, porque la persona lo pidió.
+    pub fn start_over(path: &Path) -> Result<Self> {
+        Self::set_aside(path)?;
+        Self::open_or_create(path)
     }
 
     pub fn in_memory() -> Result<Self> {
@@ -105,9 +141,7 @@ impl Db {
         let run = || -> Result<()> {
             let version = version(&self.conn)?;
             if version > MIGRATIONS.len() as i64 {
-                return Err(crate::Error::invalid(
-                    "Tus datos son de una versión más nueva de Caudal. Actualiza la app para abrirlos.",
-                ));
+                return Err(Error::Newer);
             }
             for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
                 self.conn.execute_batch(sql)?;
@@ -259,7 +293,33 @@ pub fn new_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::Error;
+
+    #[test]
+    fn una_base_vacia_o_que_falta_no_pasa_por_nueva_si_hay_copias() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("caudal.db");
+        let copy = dir.path().join(BACKUPS).join("caudal-2026-07-01.db");
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        let db = Db::open(&path).unwrap();
+        db.set_setting("a", &1).unwrap();
+        db.backup_to(&copy).unwrap();
+        drop(db);
+        for end in PARTS {
+            let _ = std::fs::remove_file(beside(&path, end));
+        }
+        assert!(matches!(Db::open(&path), Err(Error::Lost)), "falta");
+        std::fs::write(&path, "").unwrap();
+        assert!(matches!(Db::open(&path), Err(Error::Lost)), "0 bytes");
+        assert_eq!(Db::recover(&path, &copy).unwrap().setting("a").unwrap(), Some(1));
+        assert_eq!(Db::open(&path).unwrap().setting("a").unwrap(), Some(1));
+
+        std::fs::write(&path, "").unwrap();
+        for end in ["-wal", "-shm"] {
+            let _ = std::fs::remove_file(beside(&path, end));
+        }
+        assert_eq!(Db::start_over(&path).unwrap().setting::<i32>("a").unwrap(), None);
+        assert!(Db::open(&path).is_ok(), "ya no se vuelve a preguntar");
+    }
 
     #[test]
     fn respalda_y_restaura_todo() {

@@ -165,10 +165,26 @@ pub fn uit(db: &Db, year: i32) -> Result<Option<Cents>> {
     Ok(value.optional()?)
 }
 
+/// Cuánto puede cambiar por año, en %. Es bastante más de lo que suele subir.
+const UIT_CHANGE: i64 = 20;
+
 pub fn set_uit(db: &Db, year: i32, value: Cents) -> Result<()> {
     check_year(year)?;
     if !(100_000..=10_000_000).contains(&value.0) {
         return Err(Error::invalid("Revisa el valor de la UIT (ej. 5500)"));
+    }
+    // De aquí salen los mínimos: con un cero de más, la app diría que no toca pagar.
+    let nearest = db.conn.query_row(
+        "select year, uit_value from tax_parameters where year <> ?1 order by abs(year - ?1) limit 1",
+        [year],
+        |r| Ok((r.get::<_, i32>(0)?, r.get::<_, Cents>(1)?)),
+    );
+    if let Some((other, known)) = nearest.optional()? {
+        let room = UIT_CHANGE * i64::from((year - other).abs());
+        if (value.0 - known.0).abs() * 100 > known.0 * room {
+            let known = format_money(Currency::Pen, known);
+            return Err(Error::invalid(format!("Revisa el valor: la UIT de {other} fue {known} y no cambia tanto de un año a otro")));
+        }
     }
     db.conn.execute(
         "insert into tax_parameters (year, uit_value) values (?1, ?2)
@@ -837,6 +853,9 @@ mod tests {
         // Sin los céntimos, o con un cero de más.
         assert!(set_uit(&db, 2027, Cents(5_650)).is_err() && set_uit(&db, 2027, Cents(56_500_000)).is_err());
         assert!(set_uit(&db, 1999, Cents(565_000)).is_err());
+        // Un cero de más subiría los mínimos diez veces y no avisaría de ningún pago.
+        assert!(set_uit(&db, 2027, Cents(5_600_000)).unwrap_err().to_string().contains("la UIT de 2026 fue S/ 5,500.00"));
+        assert!(set_uit(&db, 2020, Cents(430_000)).is_ok(), "de años lejanos se acepta más diferencia");
     }
 
     // Pagos

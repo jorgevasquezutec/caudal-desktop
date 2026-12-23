@@ -99,7 +99,8 @@ pub fn AgentPicker() -> Element {
 #[component]
 fn Chat() -> Element {
     let work = use_work();
-    let mut draft = use_signal(String::new);
+    let mut draft = work.draft;
+    use_drop(move || work.leave_talk());
     let messages = work.chat.read().clone();
     let thinking = work.thinking.read().clone();
     let voice = *work.voice.read();

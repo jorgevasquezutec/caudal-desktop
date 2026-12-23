@@ -306,10 +306,21 @@
   color: var(--color-muted-ink);
 }
 
-.review__same {
+.review__pairs {
+  flex: 1 1 100%;
+  display: grid;
+  gap: var(--spacing-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review__pair {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--spacing-xs) var(--spacing-md);
-  font-size: var(--font-size-caption);
-  color: var(--color-cat-3-text);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-xs) var(--spacing-xl);
+  font-size: var(--font-size-body);
+  line-height: 1.5;
 }

@@ -6,7 +6,7 @@ use caudal_core::dates::{short_date, Period};
 use caudal_core::models::MovementKind;
 use caudal_core::money::{format_money, Currency};
 use caudal_core::services::insights::{self, short_name, TaxDue, UpcomingCollection, UpcomingRecurring, UPCOMING_DAYS};
-use caudal_core::services::movements::{self, Filter};
+use caudal_core::services::repeated;
 use chrono::{Datelike, NaiveDate};
 use dioxus::prelude::*;
 
@@ -23,7 +23,7 @@ fn day_month(date: NaiveDate, today: NaiveDate) -> String {
 #[component]
 pub fn Pending() -> Element {
     let app = use_app();
-    let to_review = app.read(|db| movements::count(db, &Filter { reviewed: Some(false), ..Default::default() }))?;
+    let to_review = app.read(repeated::waiting)?;
     let owed = app.read(insights::owed)?;
     let tax = app.read(insights::tax_due)?;
     let collections = app.read(insights::upcoming_collections)?;

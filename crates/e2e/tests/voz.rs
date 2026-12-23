@@ -71,6 +71,26 @@ fn registra_un_gasto_y_lo_confirma_solo_hablando() {
 }
 
 #[test]
+fn un_microfono_olvidado_no_envia_nada_solo() {
+    let studio = Studio::new();
+    let open = |seconds: &str| {
+        let env = [("CAUDAL_CLAUDE", FAKE.to_owned()), ("CAUDAL_WHISPER", studio.text("whisper")), ("CAUDAL_E2E_AUDIO", studio.text("voz.wav")), ("CAUDAL_E2E_VOZ_SEGUNDOS", seconds.to_owned())];
+        App::open_with(demo, &env.each_ref().map(|(k, v)| (*k, v.as_str())))
+    };
+    std::fs::write(studio.path("dicho.txt"), "Gasté 25 soles en taxi.").unwrap();
+    // Nadie tocó «Listo»: queda escrito, pero lo envía la persona.
+    let mut app = open("1");
+    app.go("asistente").click("Hablar").see("Dejé de escuchar").dont_see("Registrar gasto");
+    assert_eq!(app.js("return document.querySelector('textarea').value"), "Gasté 25 soles en taxi.");
+    app.click("Enviar").see("Registrar gasto de S/ 25.00");
+
+    // Al salir de la conversación se apaga.
+    let mut app = open("60");
+    app.go("asistente").click("Hablar").see("Te escucho");
+    app.go("movimientos").see("CAFE DEL PARQUE").go("asistente").see("Enviar").dont_see("Te escucho").dont_see("Gasté 25 soles");
+}
+
+#[test]
 fn si_no_llega_sonido_dice_que_revisar() {
     let studio = Studio::new();
     let env = [("CAUDAL_CLAUDE", FAKE.to_owned()), ("CAUDAL_WHISPER", studio.text("whisper")), ("CAUDAL_E2E_AUDIO", studio.text("mudo.wav"))];

@@ -11,7 +11,8 @@ use caudal_core::models::{Category, ExclusionReason, Movement, MovementKind, Mov
 use caudal_core::money::{format_money, Cents, Currency};
 use caudal_core::services::movements::{self, Bulk, Filter};
 use caudal_core::services::receivables::{self, Receivable, Status};
-use caudal_core::services::{categories, changes, exclusion, repeated};
+use caudal_core::services::repeated::{self, Pair};
+use caudal_core::services::{categories, changes, exclusion};
 use caudal_core::text::fold;
 use dioxus::prelude::*;
 
@@ -73,7 +74,7 @@ pub fn Review() -> Element {
     let suggested = app.read(|db| movements::suggest_categories(db, &items))?;
     let all_categories = app.read(categories::list)?;
     let receivables = app.read(receivables::list)?;
-    let noted = app.read(|db| repeated::noted(db, &items))?;
+    let repeated = app.read(repeated::pairs)?;
     let linked = |m: &Movement| receivables.iter().any(|r| r.payments.iter().any(|p| p.movement_id == m.id));
     let open: Vec<Receivable> = receivables.iter().filter(|r| r.status == Status::Open).cloned().collect();
     let more = total > items.len();
@@ -86,11 +87,7 @@ pub fn Review() -> Element {
                 [only] if !linked(only) => owed_by(only, &open).cloned(),
                 _ => None,
             };
-            let same = match items.as_slice() {
-                [only] => noted.get(&only.id).cloned(),
-                _ => None,
-            };
-            (items, category, owed, same)
+            (items, category, owed)
         })
         .collect();
 
@@ -114,12 +111,15 @@ pub fn Review() -> Element {
             div { class: "review__page-head", h1 { "Movimientos" } }
             MovementsTabs { active: Route::Review }
             CardPayments {}
-            if total == 0 {
+            if !repeated.is_empty() {
+                Repeated { pairs: repeated.clone() }
+            }
+            if total == 0 && repeated.is_empty() {
                 div { class: "review__empty",
                     h2 { "Todo revisado" }
                     p { "Los movimientos nuevos de tus correos aparecerán acá para que los confirmes." }
                 }
-            } else {
+            } else if total > 0 {
                 div { class: "review__list-head",
                     p { class: "review__hint",
                         "Elige la categoría correcta o toca «Listo» si está bien. Todo cuenta en tus totales, lo hayas revisado o no."
@@ -127,8 +127,8 @@ pub fn Review() -> Element {
                     Button { variant: Variant::Secondary, onclick: mark_all, "Marcar todo como revisado" }
                 }
                 ul { class: "review__list",
-                    for (items, suggested, owed, same) in groups {
-                        Group { key: "{items[0].id}", items, suggested, owed, same, offer }
+                    for (items, suggested, owed) in groups {
+                        Group { key: "{items[0].id}", items, suggested, owed, offer }
                     }
                 }
                 if more {
@@ -200,6 +200,63 @@ fn CardPayments() -> Element {
     }
 }
 
+/// Cuántos pares se muestran a la vez.
+const PAIRS: usize = 5;
+
+/// El mismo pago, anotado y avisado por el banco: suman los dos hasta que la
+/// persona decide.
+#[component]
+fn Repeated(pairs: Vec<Pair>) -> Element {
+    let app = use_app();
+    let count = pairs.len();
+    let named = |m: &Movement| format!("«{}» del {}", title_of(m), short_date(lima_date(m.occurred_at)));
+    let join = move |p: &Pair| {
+        let joined = app.write(|db| changes::undoable(db, || repeated::merge(db, &p.from_bank.id, &p.noted.id)));
+        if let Some((kept, undo)) = joined {
+            app.notify_action(format!("«{}» quedó una sola vez.", title_of(&kept)), "Deshacer", move || {
+                app.write(|db| undo.apply(db));
+            });
+        }
+    };
+    let keep = move |p: &Pair| {
+        let (bank, noted) = (p.from_bank.id.clone(), p.noted.id.clone());
+        if app.write(|db| repeated::keep_both(db, &bank, &noted)).is_some() {
+            app.notify_action("Quedan los dos: son pagos distintos.", "Deshacer", move || {
+                app.write(|db| repeated::ask_again(db, &bank, &noted));
+            });
+        }
+    };
+    rsx! {
+        section { class: "review__notice", aria_label: "Pagos que pueden estar repetidos",
+            div { class: "review__notice-text",
+                p { class: "review__notice-title",
+                    if count == 1 { "Puede que un pago esté dos veces" } else { "Puede que {count} pagos estén dos veces" }
+                }
+                p { class: "review__notice-detail", "Ya lo tenías anotado y también llegó de tu banco. Mientras no decidas, suman los dos." }
+            }
+            ul { class: "review__pairs",
+                for p in pairs.into_iter().take(PAIRS) {
+                    li { key: "{p.from_bank.id}", class: "review__pair",
+                        span { "{named(&p.noted)} y {named(&p.from_bank)}, por {format_money(p.noted.currency, p.noted.amount)}" }
+                        span { class: "review__notice-actions",
+                            button {
+                                r#type: "button",
+                                class: "review__link-button",
+                                onclick: {
+                                    let p = p.clone();
+                                    move |_| join(&p)
+                                },
+                                "Es el mismo"
+                            }
+                            button { r#type: "button", class: "review__link-button", onclick: move |_| keep(&p), "Son distintos" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Quien usa el teclado sigue en la tarjeta de al lado cuando esta se va.
 fn focus_next() {
     document::eval(
@@ -239,8 +296,6 @@ fn Group(
     /// Categoría que se propone cuando no tiene.
     suggested: Option<Category>,
     owed: Option<Receivable>,
-    /// Algo ya anotado que parece el mismo pago.
-    same: Option<Movement>,
     offer: Signal<Option<RuleOffer>>,
 ) -> Element {
     let app = use_app();
@@ -378,20 +433,6 @@ fn Group(
                     }
                 }
             }
-            if let Some(same) = same {
-                p { class: "review__same",
-                    span { "Puede que ya lo tengas: «{title_of(&same)}» del {short_date(lima_date(same.occurred_at))}, por el mismo monto. Ahora suman los dos." }
-                    button {
-                        r#type: "button",
-                        class: "review__link-button",
-                        onclick: {
-                            let (bank, same) = (lead.clone(), same.clone());
-                            move |_| join(app, &bank, &same)
-                        },
-                        "Es el mismo"
-                    }
-                }
-            }
             div { class: "review__row-bottom",
                 div { class: "review__chips-col",
                     CategoryChips { kind: lead.kind, value, onpick: pick }
@@ -423,17 +464,6 @@ fn Group(
                 }
             }
         }
-    }
-}
-
-/// Deja uno solo: lo anotado, con los datos del banco.
-fn join(app: App, bank: &Movement, same: &Movement) {
-    focus_next();
-    let joined = app.write(|db| changes::undoable(db, || repeated::merge(db, &bank.id, &same.id)));
-    if let Some((kept, undo)) = joined {
-        app.notify_action(format!("«{}» quedó una sola vez.", title_of(&kept)), "Deshacer", move || {
-            app.write(|db| undo.apply(db));
-        });
     }
 }
 

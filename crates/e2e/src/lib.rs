@@ -227,6 +227,12 @@ impl App {
     pub fn screenshot(&mut self, path: &Path) {
         // Con la pantalla apagada el sistema congela las animaciones a medio camino.
         let _ = self.try_js("document.getAnimations().forEach((a) => a.finish())");
+        // En Linux, lo que dibuja `Xvfb -fbdir`: el archivo que diga esta variable.
+        if let Some(frame) = std::env::var_os("CAUDAL_E2E_PANTALLA") {
+            std::thread::sleep(Duration::from_millis(300));
+            let _ = std::fs::copy(frame, path.with_extension("xwd"));
+            return;
+        }
         let tiff = path.with_extension("tiff");
         if self.order(&json!({ "snapshot": tiff })).is_ok() {
             let _ = Command::new("sips").args(["-s", "format", "png"]).arg(&tiff).arg("--out").arg(path).stdout(Stdio::null()).status();

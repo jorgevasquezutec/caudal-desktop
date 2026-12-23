@@ -52,8 +52,9 @@ impl From<std::io::Error> for Failure {
     }
 }
 
-/// Una frase como las que se dicen aquí, para `write`.
-pub const HINT: &str = "Gasté 25 soles en Tambo con Yape y S/ 49.90 en Uber con Plin. Me depositaron 1200 soles al BCP.";
+/// Una frase como las que se dicen aquí, para `write`. Los montos son raros a
+/// propósito: con ruido, el modelo puede repetirla y así se reconoce.
+pub const HINT: &str = "Gasté S/ 37.15 en Tambo con Yape y 1730 soles en Uber con Plin. Me depositaron 2940 soles al BCP.";
 
 /// Con qué se va a escribir lo que diga la persona.
 #[derive(Debug, Clone, PartialEq, Eq)]

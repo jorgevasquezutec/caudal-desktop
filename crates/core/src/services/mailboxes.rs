@@ -23,11 +23,15 @@ pub struct Mailbox {
     /// El permiso caducó: no se reintenta hasta que la persona vuelva a conectar.
     pub needs_reconnect: bool,
     pub last_error: Option<String>,
-    /// De quiénes ya se leyó todo el historial.
-    pub senders: Vec<String>,
+    /// De quiénes ya se leyó todo el historial. `None` = de antes de que se anotara.
+    pub senders: Option<Vec<String>>,
 }
 
 impl Mailbox {
+    /// ¿Falta traer los correos antiguos de este remitente?
+    pub fn needs_history(&self, sender: &str) -> bool {
+        self.senders.as_ref().is_some_and(|known| !known.iter().any(|s| s == sender))
+    }
     /// Identifica un correo aunque el buzón se desconecte y se vuelva a conectar.
     pub fn external_id(&self, message: &str) -> String {
         format!("{}{message}", self.prefix())
@@ -53,7 +57,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Mailbox> {
         synced_through: optional_instant(r, "synced_through")?,
         needs_reconnect: r.get::<_, Option<String>>("needs_reauth_at")?.is_some(),
         last_error: r.get("last_sync_error")?,
-        senders: json_column(r, "senders")?,
+        senders: r.get::<_, Option<String>>("senders")?.map(|_| json_column(r, "senders")).transpose()?,
     })
 }
 
@@ -116,6 +120,7 @@ mod tests {
         let db = Db::in_memory().unwrap();
         let m = connect(&db, "gmail", " Ana@Correo.example ").unwrap();
         assert_eq!((m.email.as_str(), m.synced_through), ("ana@correo.example", None));
+        assert!(!m.needs_history("banco.example"), "todavía no se sabe: lo lee la primera búsqueda");
         let through = DateTime::from_timestamp(1_760_000_000, 0).unwrap();
         synced(&db, &m.id, through, &["banco.example".into()]).unwrap();
         failed(&db, &m.id, "permiso vencido", true).unwrap();
@@ -123,7 +128,7 @@ mod tests {
         let again = connect(&db, "gmail", "ana@correo.example").unwrap();
         assert_eq!((again.id.clone(), again.synced_through, again.needs_reconnect), (m.id, Some(through), false));
         assert_eq!(again.external_id("7"), "gmail:ana@correo.example:7");
-        assert_eq!(again.senders, ["banco.example"]);
+        assert!(!again.needs_history("banco.example") && again.needs_history("nuevo.example"));
         disconnect(&db, &again.id).unwrap();
         assert!(list(&db).unwrap().is_empty() && get(&db, &again.id).is_err());
     }
