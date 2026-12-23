@@ -29,6 +29,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.finance</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Para que puedas hablarle al asistente. Tu voz se convierte en texto en tu computadora y no se guarda.</string>
 </dict>
 </plist>
 PLIST

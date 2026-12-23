@@ -1,0 +1,26 @@
+[package]
+name = "caudal-voice"
+description = "Graba lo que la persona dice y lo escribe, sin que salga de su computadora"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# Para las pruebas: un archivo de audio en lugar del micrófono.
+e2e = []
+
+[dependencies]
+caudal-agents = { path = "../agents" }
+cpal = "0.18"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+sha2 = "0.11"
+tokio.workspace = true
+whisper-rs = "0.16"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+whisper-rs = { version = "0.16", features = ["metal"] }
+
+[dev-dependencies]
+tempfile = "3"
+wiremock = "0.6"

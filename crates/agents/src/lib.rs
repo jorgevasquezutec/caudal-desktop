@@ -12,7 +12,7 @@ mod group;
 mod ollama;
 mod server;
 
-pub use find::{find, find_all, Installed, Model};
+pub use find::{command as prepare, find, find_all, program, Installed, Model};
 pub use ollama::is_here as ollama_is_here;
 
 use serde::{Deserialize, Serialize};

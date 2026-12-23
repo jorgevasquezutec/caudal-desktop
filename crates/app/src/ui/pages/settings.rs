@@ -3,11 +3,12 @@
 use crate::jobs::{mail, upkeep};
 use crate::ui::files::{copy, pick, save_path};
 use crate::ui::kit::{Button, Card, Checkbox, PageHead, TextField, Variant};
-use crate::ui::pages::assistant::Missing;
+use crate::ui::pages::assistant::{Missing, VoiceDownload};
 use crate::ui::state::{use_app, App};
 use crate::ui::work::{use_work, Found, AUTO, UNASKED};
 use caudal_agents::Agent;
 use caudal_net::Provider;
+use caudal_voice::Engine;
 use dioxus::prelude::*;
 use std::path::PathBuf;
 
@@ -17,6 +18,7 @@ pub fn Settings() -> Element {
         div { class: "gmail__page",
             PageHead { title: "Ajustes" }
             Agents {}
+            Talk {}
             Terminal {}
             GmailCredential {}
             OutlookCredential {}
@@ -24,7 +26,7 @@ pub fn Settings() -> Element {
             Data {}
             Card { title: "Acerca de Caudal",
                 p { class: "gmail__lead", "Versión {env!(\"CARGO_PKG_VERSION\")} · Software libre, con licencia GPL-3.0 o posterior." }
-                p { class: "gmail__lead", "Sin cuentas, sin servidor y sin estadísticas de uso. Caudal solo sale a internet para leer tus buzones, consultar el tipo de cambio de SUNAT y abrir tu agente." }
+                p { class: "gmail__lead", "Sin cuentas, sin servidor y sin estadísticas de uso. Caudal solo sale a internet para leer tus buzones, consultar el tipo de cambio de SUNAT, abrir tu agente y, si lo pides, bajar el modelo de voz." }
             }
         }
     }
@@ -93,6 +95,51 @@ fn AgentOption(found: Found, chosen: bool) -> Element {
         }
         if let Some(warning) = warning.filter(|_| chosen) {
             p { class: "settings__warning", "{warning}" }
+        }
+    }
+}
+
+/// Con qué se escribe lo que la persona dicta en el chat.
+#[component]
+fn Talk() -> Element {
+    let app = use_app();
+    let work = use_work();
+    let mut removed = use_signal(|| 0);
+    // Se vuelve a mirar al terminar una descarga o al quitar el modelo.
+    let (download, _) = (*work.voice_download.read(), removed.read());
+    let size = caudal_voice::MODEL_BYTES / 1_000_000;
+    let engine = caudal_voice::engine(&app.data_dir());
+    let state = match &engine {
+        Some(Engine::Own(_)) => format!("Listo, con el modelo que bajó Caudal ({size} MB)."),
+        Some(Engine::Installed(p)) => {
+            format!("Listo, con el whisper que ya tenías (modelo {}). El de Caudal ocupa {size} MB y responde más rápido.", p.model)
+        }
+        None => format!("Falta bajar el modelo que escribe lo que dices ({size} MB, una sola vez)."),
+    };
+    let own = matches!(engine, Some(Engine::Own(_)));
+    rsx! {
+        Card { title: "Hablarle a Caudal",
+            div { class: "gmail__card",
+                p { class: "gmail__lead", "En Asistente IA puedes hablar en vez de escribir. Tu voz se convierte en texto en tu computadora: no se envía a nadie ni se guarda." }
+                p { class: "gmail__lead", "{state}" }
+                if let Some(done) = download {
+                    VoiceDownload { done, work }
+                } else if own {
+                    button {
+                        r#type: "button",
+                        class: "asistente__link settings__start",
+                        onclick: move |_| {
+                            if let Err(e) = caudal_voice::remove(&app.data_dir()) {
+                                app.error(format!("No se pudo quitar: {e}"));
+                            }
+                            *removed.write() += 1;
+                        },
+                        "Quitar el modelo de voz"
+                    }
+                } else {
+                    button { r#type: "button", class: "asistente__link settings__start", onclick: move |_| work.download_voice(), "Bajar el modelo de voz" }
+                }
+            }
         }
     }
 }

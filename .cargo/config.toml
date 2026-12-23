@@ -1,0 +1,4 @@
+[env]
+# La transcripción (whisper.cpp) se optimiza por defecto para el procesador de quien
+# compila, y se cerraría en computadoras de otras personas. Así pide lo de 2013 en adelante.
+GGML_NATIVE = "OFF"

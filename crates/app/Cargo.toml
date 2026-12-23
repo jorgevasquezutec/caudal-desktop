@@ -13,13 +13,14 @@ path = "src/main.rs"
 [features]
 # Abre un socket local para que las pruebas manejen la ventana real.
 # Nunca se compila en la versión que usan las personas.
-e2e = ["dep:block2", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:objc2-web-kit"]
+e2e = ["caudal-voice/e2e", "dep:block2", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:objc2-web-kit"]
 
 [dependencies]
 caudal-agents = { path = "../agents" }
 caudal-core = { path = "../core" }
 caudal-mcp = { path = "../mcp" }
 caudal-net = { path = "../net" }
+caudal-voice = { path = "../voice" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 dioxus = { version = "0.7", features = ["desktop"] }
 arboard = { version = "3", default-features = false }

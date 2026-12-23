@@ -1,10 +1,11 @@
 //! Conversación con el agente de la persona: consulta sus cuentas y pide cambios,
 //! que aparecen en una tarjeta para confirmarlos.
 
-use crate::ui::kit::{cx, Button, Card, PageHead, Variant};
+use crate::ui::kit::{cx, Button, Card, PageHead, ProgressBar, Variant};
 use crate::ui::markdown::Markdown;
+use crate::ui::shell::Icon;
 use crate::ui::state::use_app;
-use crate::ui::work::{privacy, use_work, Found, Message, Work};
+use crate::ui::work::{privacy, use_work, Found, Message, Voice, Work};
 use caudal_agents::{Agent, Installed};
 use caudal_core::services::changes::{self, ChangeStatus, Entry};
 use dioxus::prelude::*;
@@ -36,6 +37,8 @@ pub fn Assistant() -> Element {
         }
     }
 }
+
+const MICROPHONE: &str = "M10 2.5a2.5 2.5 0 0 1 2.5 2.5v4.5a2.5 2.5 0 0 1-5 0V5A2.5 2.5 0 0 1 10 2.5zM4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5";
 
 /// Ningún agente funciona: cómo conseguir uno.
 #[component]
@@ -99,6 +102,7 @@ fn Chat() -> Element {
     let mut draft = use_signal(String::new);
     let messages = work.chat.read().clone();
     let thinking = work.thinking.read().clone();
+    let voice = *work.voice.read();
     let last = messages.len().saturating_sub(1);
     let mut send = move || {
         if work.thinking.peek().is_none() && !draft.peek().trim().is_empty() {
@@ -142,30 +146,102 @@ fn Chat() -> Element {
             if !messages.is_empty() {
                 button { r#type: "button", class: "assistant__new-chat", onclick: move |_| work.reset_chat(), "Nueva conversación" }
             }
-            div { class: "assistant__input-row",
-                textarea {
-                    class: "assistant__input",
-                    rows: 2,
-                    maxlength: 2000,
-                    autofocus: true,
-                    placeholder: "Pregunta algo o pide un cambio",
-                    aria_label: "Tu pregunta",
-                    value: "{draft}",
-                    oninput: move |e| draft.set(e.value()),
-                    onkeydown: move |e| {
-                        // Enter que confirma un acento o sugerencia no envía.
-                        if e.key() == Key::Enter && !e.modifiers().shift() && !e.is_composing() {
-                            e.prevent_default();
-                            send();
+            if voice == Voice::Off {
+                div { class: "assistant__input-row",
+                    textarea {
+                        class: "assistant__input",
+                        rows: 2,
+                        maxlength: 2000,
+                        autofocus: true,
+                        placeholder: "Pregunta algo o pide un cambio",
+                        aria_label: "Tu pregunta",
+                        value: "{draft}",
+                        oninput: move |e| draft.set(e.value()),
+                        onkeydown: move |e| {
+                            // Enter que confirma un acento o sugerencia no envía.
+                            if e.key() == Key::Enter && !e.modifiers().shift() && !e.is_composing() {
+                                e.prevent_default();
+                                send();
+                            }
+                        },
+                    }
+                    if thinking.is_some() {
+                        button { r#type: "button", class: "assistant__stop", onclick: move |_| work.stop_answer(), "Detener" }
+                    } else {
+                        button {
+                            r#type: "button",
+                            class: "assistant__stop assistant__mic",
+                            aria_label: "Hablar",
+                            title: "Hablar",
+                            onclick: move |_| work.talk(),
+                            Icon { d: MICROPHONE }
                         }
-                    },
+                        button { r#type: "button", class: "assistant__send", disabled: draft.read().trim().is_empty(), onclick: move |_| send(), "Enviar" }
+                    }
                 }
-                if thinking.is_some() {
-                    button { r#type: "button", class: "assistant__stop", onclick: move |_| work.stop_answer(), "Detener" }
-                } else {
-                    button { r#type: "button", class: "assistant__send", disabled: draft.read().trim().is_empty(), onclick: move |_| send(), "Enviar" }
+            } else {
+                Talking { voice, work }
+            }
+            if let Some(done) = *work.voice_download.read() {
+                VoiceDownload { done, work }
+            }
+        }
+    }
+}
+
+/// En lugar de la caja de texto mientras se habla.
+#[component]
+fn Talking(voice: Voice, work: Work) -> Element {
+    let cancel = move |_| work.stop_talking();
+    if voice == Voice::Missing {
+        let size = caudal_voice::MODEL_BYTES / 1_000_000;
+        return rsx! {
+            div { class: "assistant__voice-offer",
+                p { "Para escribir lo que dices, Caudal necesita bajar un modelo una sola vez ({size} MB). Funciona en tu computadora: tu voz no se envía a nadie ni se guarda." }
+                div { class: "changes__actions",
+                    Button { variant: Variant::Secondary, onclick: cancel, "Ahora no" }
+                    Button { onclick: move |_| work.download_voice(), "Bajar" }
                 }
             }
+        };
+    }
+    let (label, clock, level) = match voice {
+        Voice::Listening { seconds, level } => ("Te escucho…", format!("{}:{:02}", seconds / 60, seconds % 60), level),
+        Voice::Writing => ("Escribiendo lo que dijiste…", String::new(), 0.0),
+        _ => ("Encendiendo el micrófono…", String::new(), 0.0),
+    };
+    rsx! {
+        div {
+            class: "assistant__input-row assistant__voice",
+            onkeydown: move |e| {
+                if e.key() == Key::Escape {
+                    work.stop_talking();
+                }
+            },
+            span { class: "assistant__meter", aria_hidden: "true", style: "transform:scaleX({level:.2})" }
+            span { role: "status", "{label}" }
+            span { class: "assistant__clock", role: "timer", "{clock}" }
+            button { r#type: "button", class: "assistant__stop", onclick: cancel, "Cancelar" }
+            if matches!(voice, Voice::Listening { .. }) {
+                button {
+                    r#type: "button",
+                    class: "assistant__send",
+                    onmounted: move |e| async move { let _ = e.set_focus(true).await; },
+                    onclick: move |_| work.finish_talking(),
+                    "Listo"
+                }
+            }
+        }
+    }
+}
+
+/// El modelo que escribe lo dicho, mientras baja.
+#[component]
+pub fn VoiceDownload(done: f32, work: Work) -> Element {
+    rsx! {
+        div { class: "assistant__voice-offer",
+            ProgressBar { value: f64::from(done), label: format!("Bajando el modelo de voz… {:.0}%", done * 100.0) }
+            button { r#type: "button", class: "asistente__link settings__start", onclick: move |_| work.stop_download(), "Cancelar la descarga" }
         }
     }
 }

@@ -281,3 +281,39 @@
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
+
+.assistant__mic {
+  display: inline-flex;
+  padding: var(--spacing-sm);
+}
+
+.assistant__voice {
+  align-items: center;
+  min-height: 58px;
+}
+
+/* Late con la voz: así se sabe que el micrófono escucha. */
+.assistant__meter {
+  flex: none;
+  width: 72px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  transform-origin: left;
+  transition: transform 0.1s linear;
+}
+
+.assistant__clock {
+  flex: 1;
+  color: var(--color-muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.assistant__voice-offer {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  font-size: var(--font-size-caption);
+  color: var(--color-secondary-ink);
+}

@@ -123,7 +123,7 @@ fn is_shim(path: &Path) -> bool {
 }
 
 /// Listo para agregarle argumentos.
-pub(crate) fn command(path: &Path) -> Command {
+pub fn command(path: &Path) -> Command {
     let target = if is_shim(path) { shim_target(path) } else { None };
     let mut command = match target {
         Some(program) if program.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) => Command::new(program),
@@ -178,26 +178,28 @@ fn is_program(path: &Path) -> bool {
     }
 }
 
-fn find_in(agent: Agent, dirs: impl IntoIterator<Item = PathBuf>) -> Option<Installed> {
+fn find_in(name: &str, dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
     let endings: &[&str] = if cfg!(windows) { &[".exe", ".cmd"] } else { &[""] };
     // Una ruta relativa en el PATH dependería de dónde se abrió la app.
     let mut paths = dirs
         .into_iter()
         .filter(|d| d.is_absolute())
-        .flat_map(|d| endings.iter().map(move |end| d.join(format!("{}{end}", agent.binary()))));
-    let path = paths.find(|p| is_program(p))?;
-    Some(Installed { agent, path, model: None })
+        .flat_map(|d| endings.iter().map(move |end| d.join(format!("{name}{end}"))));
+    paths.find(|p| is_program(p))
 }
 
-/// `CAUDAL_CLAUDE`, `CAUDAL_CODEX` y `CAUDAL_GEMINI` permiten indicar otro lugar.
-pub fn find(agent: Agent) -> Option<Installed> {
-    if let Some(path) = std::env::var_os(format!("CAUDAL_{}", agent.binary().to_uppercase())) {
-        let path = PathBuf::from(path);
-        return is_program(&path).then_some(Installed { agent, path, model: None });
+/// Un programa de la persona. `CAUDAL_<NOMBRE>` permite indicar otro lugar; vacío, no se busca.
+pub fn program(name: &str) -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os(format!("CAUDAL_{}", name.to_uppercase())) {
+        return Some(PathBuf::from(path)).filter(|p| is_program(p));
     }
     let path = std::env::var_os("PATH").unwrap_or_default();
     let usual = dirs::home_dir().map(|h| usual_dirs(&h)).unwrap_or_default();
-    find_in(agent, std::env::split_paths(&path).chain(usual))
+    find_in(name, std::env::split_paths(&path).chain(usual))
+}
+
+pub fn find(agent: Agent) -> Option<Installed> {
+    program(agent.binary()).map(|path| Installed { agent, path, model: None })
 }
 
 /// Todos los que hay: los programas instalados y los modelos de Ollama.
@@ -226,10 +228,11 @@ mod tests {
             program(&home.path().join(".nvm/versions/node").join(v).join("bin/codex"), 0o755);
         }
         let only_nvm = usual_dirs(home.path()).into_iter().filter(|d| d.starts_with(home.path()));
-        let found = find_in(Agent::Codex, only_nvm).unwrap();
+        let path = find_in("codex", only_nvm).unwrap();
+        let found = Installed { agent: Agent::Codex, path, model: None };
         assert!(found.path.to_string_lossy().contains("v22.21.1"), "{found:?}");
         assert_eq!(found.version().await.as_deref(), Some("1.2.3"));
-        assert_eq!(find_in(Agent::Gemini, usual_dirs(home.path()).into_iter().take(1)), None);
+        assert_eq!(find_in(Agent::Gemini.binary(), usual_dirs(home.path()).into_iter().take(1)), None);
     }
 
     /// Los dos formatos que escribe npm (`cmd-shim`) y el de pnpm.
@@ -269,6 +272,6 @@ mod tests {
     fn ignora_lo_que_no_se_puede_ejecutar_y_las_rutas_relativas() {
         let dir = tempfile::tempdir().unwrap();
         program(&dir.path().join("claude"), 0o644);
-        assert_eq!(find_in(Agent::Claude, [dir.path().to_owned(), PathBuf::from(".")]), None);
+        assert_eq!(find_in(Agent::Claude.binary(), [dir.path().to_owned(), PathBuf::from(".")]), None);
     }
 }

@@ -2,8 +2,10 @@
 //! asistente, el agente interpretando documentos y la sincronización de correos.
 
 mod chat;
+mod voice;
 
 pub use chat::{privacy, Message, UNASKED};
+pub use voice::Voice;
 
 use crate::jobs::{self, mail, upkeep};
 use crate::ui::state::App;
@@ -79,6 +81,13 @@ pub struct Work {
     /// Lo que la persona decidió desde entonces, para contárselo al agente.
     news: Signal<Vec<String>>,
     answering: Signal<Option<Task>>,
+    pub voice: Signal<Voice>,
+    /// Ya terminó de hablar.
+    said: Signal<bool>,
+    talking: Signal<Option<Task>>,
+    /// Cuánto va de la descarga del modelo que escribe lo dicho, de 0 a 1.
+    pub voice_download: Signal<Option<f32>>,
+    downloading: Signal<Option<Task>>,
     /// Encargo en marcha y en qué va.
     pub errand: Signal<Option<(Errand, String)>>,
     running: Signal<Option<Task>>,
@@ -132,6 +141,11 @@ impl Work {
             open_turn: Signal::new_in_scope(None, ScopeId::ROOT),
             news: Signal::new_in_scope(vec![], ScopeId::ROOT),
             answering: Signal::new_in_scope(None, ScopeId::ROOT),
+            voice: Signal::new_in_scope(Voice::Off, ScopeId::ROOT),
+            said: Signal::new_in_scope(false, ScopeId::ROOT),
+            talking: Signal::new_in_scope(None, ScopeId::ROOT),
+            voice_download: Signal::new_in_scope(None, ScopeId::ROOT),
+            downloading: Signal::new_in_scope(None, ScopeId::ROOT),
             errand: Signal::new_in_scope(None, ScopeId::ROOT),
             running: Signal::new_in_scope(None, ScopeId::ROOT),
             syncing: Signal::new_in_scope(None, ScopeId::ROOT),

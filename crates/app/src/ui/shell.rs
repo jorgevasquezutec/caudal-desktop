@@ -159,7 +159,7 @@ fn Item(
 }
 
 #[component]
-fn Icon(d: &'static str) -> Element {
+pub fn Icon(d: &'static str) -> Element {
     rsx! {
         svg {
             view_box: "0 0 20 20",

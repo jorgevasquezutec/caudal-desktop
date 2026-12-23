@@ -258,6 +258,7 @@ fn start(dir: &Path, env: &[(String, String)]) -> (Child, BufReader<UnixStream>)
         .env("CAUDAL_CODEX", "")
         .env("CAUDAL_GEMINI", "")
         .env("CAUDAL_OLLAMA", "")
+        .env("CAUDAL_WHISPER", "")
         .envs(env.iter().map(|(k, v)| (k, v)))
         .spawn()
         .expect("abrir la app");
