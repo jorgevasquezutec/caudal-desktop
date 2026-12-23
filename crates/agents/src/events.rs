@@ -37,6 +37,7 @@ impl Reader {
             Agent::Claude => self.claude(&v),
             Agent::Codex => self.codex(&v),
             Agent::Gemini => self.gemini(&v),
+            Agent::Ollama => vec![],
         }
     }
 

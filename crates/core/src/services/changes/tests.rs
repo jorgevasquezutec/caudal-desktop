@@ -204,6 +204,18 @@ fn varios_cambios_de_una_respuesta_van_juntos_y_en_orden() {
 }
 
 #[test]
+fn lo_que_sigue_pendiente_pasa_a_la_respuesta_siguiente() {
+    let db = db();
+    let ask = |turn: &str, amount: i64| propose(&db, turn, change("create_movement", json!({"kind": "expense", "amount": amount}))).unwrap();
+    ask("a", 1);
+    confirm(&db, "a").unwrap();
+    ask("a", 2);
+    assert_eq!(carry(&db, "a", "b").unwrap(), 1);
+    ask("b", 3);
+    assert_eq!((confirm(&db, "b").unwrap(), of_turn(&db, "a").unwrap().len()), (2, 1));
+}
+
+#[test]
 fn si_uno_falla_al_confirmar_no_se_hace_ninguno() {
     let db = db();
     let m = movements::create(&db, NewMovement::expense(Cents(1))).unwrap();

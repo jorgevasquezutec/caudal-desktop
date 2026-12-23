@@ -105,6 +105,11 @@ pub fn propose(db: &Db, turn: &str, mut change: Change) -> Result<Entry> {
     Ok(Entry { id, change, effect, status: ChangeStatus::Pending })
 }
 
+/// Pasa lo pendiente a la respuesta siguiente, para decidirlo todo en un solo lugar.
+pub fn carry(db: &Db, from: &str, to: &str) -> Result<usize> {
+    Ok(db.conn.execute("update chat_changes set turn = ?1 where turn = ?2 and status = 'pending'", [to, from])?)
+}
+
 /// Hace todo lo pendiente de una respuesta, o nada.
 pub fn confirm(db: &Db, turn: &str) -> Result<usize> {
     db.tx(|| {

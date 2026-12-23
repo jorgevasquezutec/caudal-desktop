@@ -7,7 +7,7 @@ const FAKE: &str = env!("CARGO_BIN_EXE_agente-falso");
 
 fn with_agent() -> App {
     let mut app = App::open_with(demo, &[("CAUDAL_CLAUDE", FAKE)]);
-    app.go("asistente").see("Pregunta lo que quieras");
+    app.go("asistente").see("Pregunta lo que quieras").dont_see("ocupa");
     app
 }
 

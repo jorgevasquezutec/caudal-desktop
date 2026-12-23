@@ -85,7 +85,7 @@ async fn el_chat_pide_cambios_que_solo_la_app_confirma() {
     let lunch = json!({"kind": "expense", "amount": 25.5, "counterparty": "Menú", "category": "comida"});
     let asked = call(&c, "registrar_movimiento", lunch).await.unwrap();
     assert_eq!(asked["title"], "Registrar gasto de S/ 25.50");
-    assert!(asked["next"].as_str().unwrap().contains("NO está hecho"));
+    assert!(asked["next"].as_str().unwrap().contains("No está hecho"));
     let wrong = call(&c, "eliminar_movimientos", json!({"ids": [old.id]})).await.unwrap();
     call(&c, "quitar_pendientes", json!({"ids": [wrong["pendingId"]]})).await.unwrap();
     assert!(call(&c, "quitar_pendientes", json!({"ids": [wrong["pendingId"]]})).await.is_err());

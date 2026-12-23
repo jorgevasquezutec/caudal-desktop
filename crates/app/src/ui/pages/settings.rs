@@ -5,7 +5,7 @@ use crate::ui::files::{copy, pick, save_path};
 use crate::ui::kit::{Button, Card, Checkbox, PageHead, TextField, Variant};
 use crate::ui::pages::assistant::Missing;
 use crate::ui::state::{use_app, App};
-use crate::ui::work::{use_work, Found, AUTO};
+use crate::ui::work::{use_work, Found, AUTO, UNASKED};
 use caudal_agents::Agent;
 use caudal_net::Provider;
 use dioxus::prelude::*;
@@ -35,7 +35,8 @@ fn Agents() -> Element {
     let app = use_app();
     let work = use_work();
     let found = work.agents.read().clone();
-    let current = work.agent().map(|i| i.agent);
+    let current = work.agent().map(|i| i.key());
+    let unasked = app.read(|db| db.setting::<bool>(UNASKED))?.unwrap_or_default();
     let auto = app.read(|db| db.setting::<bool>(AUTO))?.unwrap_or_default();
     if found.is_some() && current.is_none() {
         return rsx! { Missing {} };
@@ -43,18 +44,24 @@ fn Agents() -> Element {
     rsx! {
         Card { title: "Tu agente",
             div { class: "gmail__card",
-                p { class: "gmail__lead", "Caudal usa el agente que ya tienes en esta computadora, con tu propia sesión y tu plan." }
+                p { class: "gmail__lead", "Caudal usa el agente que ya tienes en esta computadora, con tu propia sesión y tu plan. Los modelos de Ollama corren aquí mismo: son más lentos y se equivocan más, pero nada sale de tu computadora." }
                 if let Some(found) = found {
                     fieldset { class: "settings__options",
                         legend { class: "settings__legend", "Agente que se usa" }
                         for f in found {
-                            AgentOption { key: "{f.installed.agent.binary()}", chosen: current == Some(f.installed.agent), found: f }
+                            AgentOption { key: "{f.installed.key()}", chosen: current == Some(f.installed.key()), found: f }
                         }
                     }
                     button { r#type: "button", class: "asistente__link settings__start", onclick: move |_| async move { work.look_for_agents().await }, "Buscar otra vez" }
                 } else {
                     p { class: "gmail__lead", role: "status", "Buscando tus agentes…" }
                 }
+                Checkbox {
+                    label: "Hacer sin preguntarme los cambios simples que pida en el chat",
+                    checked: unasked,
+                    onchange: move |on| { app.write(|db| db.set_setting(UNASKED, &on)); },
+                }
+                p { class: "gmail__lead", "Registrar o corregir algo se hará apenas lo pidas, y podrás deshacerlo. Eliminar, tocar muchos movimientos a la vez o algo que parezca repetido se pregunta siempre." }
                 Checkbox {
                     label: "Interpretar automáticamente lo que llegue",
                     checked: auto,
@@ -69,20 +76,23 @@ fn Agents() -> Element {
 #[component]
 fn AgentOption(found: Found, chosen: bool) -> Element {
     let work = use_work();
-    let agent = found.installed.agent;
+    let (key, label, warning) = (found.installed.key(), found.installed.label(), found.installed.warning());
     let state = found.version.clone().unwrap_or_else(|| "Está instalado, pero no arranca".into());
     rsx! {
         label { class: "settings__option",
             input {
                 r#type: "radio",
                 name: "agente",
-                aria_label: "{agent.name()}",
+                aria_label: "{label}",
                 checked: chosen,
                 disabled: found.version.is_none(),
-                onchange: move |_| work.choose(agent),
+                onchange: move |_| work.choose(&key),
             }
-            span { class: "inbox__title", "{agent.name()}" }
+            span { class: "inbox__title", "{label}" }
             span { class: "gmail__connection-meta", "{state}" }
+        }
+        if let Some(warning) = warning.filter(|_| chosen) {
+            p { class: "settings__warning", "{warning}" }
         }
     }
 }
@@ -103,7 +113,7 @@ fn Terminal() -> Element {
         Card { title: "Usar Caudal desde tu terminal",
             div { class: "gmail__card",
                 p { class: "gmail__lead", "Agrega Caudal a tu agente y pregúntale por tus cuentas donde trabajes. Puede leer y proponer; aprobar se hace siempre aquí. Pega el comando una sola vez en tu terminal." }
-                for agent in Agent::ALL {
+                for agent in Agent::ALL.into_iter().filter(|a| *a != Agent::Ollama) {
                     {
                         let text = command(agent);
                         rsx! {

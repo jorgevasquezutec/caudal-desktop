@@ -1,5 +1,6 @@
 //! El agente de cada persona: Caudal ejecuta el programa oficial que ya tiene
-//! instalado y con su sesión iniciada. Nunca lee ni guarda sus credenciales.
+//! instalado y con su sesión iniciada, o un modelo que corre en su computadora.
+//! Nunca lee ni guarda sus credenciales.
 //!
 //! Cada uno se lanza encerrado: sin terminal, archivos, web ni otros servidores
 //! MCP. Lo único que puede usar son las herramientas de `caudal mcp`.
@@ -8,8 +9,11 @@ mod command;
 mod events;
 mod find;
 mod group;
+mod ollama;
+mod server;
 
-pub use find::{find, Installed};
+pub use find::{find, find_all, Installed, Model};
+pub use ollama::is_here as ollama_is_here;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -23,16 +27,19 @@ pub enum Agent {
     Claude,
     Codex,
     Gemini,
+    /// Un modelo de la propia computadora. No tiene programa que abrir.
+    Ollama,
 }
 
 impl Agent {
-    pub const ALL: [Agent; 3] = [Agent::Claude, Agent::Codex, Agent::Gemini];
+    pub const ALL: [Agent; 4] = [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Ollama];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Claude => "Claude Code",
             Self::Codex => "Codex",
             Self::Gemini => "Gemini CLI",
+            Self::Ollama => "Ollama",
         }
     }
     /// El programa, y también lo que se escribe en la terminal para abrirlo.
@@ -41,14 +48,16 @@ impl Agent {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Gemini => "gemini",
+            Self::Ollama => "ollama",
         }
     }
-    /// A quién le llega lo que el agente lee.
-    pub fn company(self) -> &'static str {
+    /// A quién le llega lo que el agente lee. `None` = a nadie: no sale de aquí.
+    pub fn company(self) -> Option<&'static str> {
         match self {
-            Self::Claude => "Anthropic",
-            Self::Codex => "OpenAI",
-            Self::Gemini => "Google",
+            Self::Claude => Some("Anthropic"),
+            Self::Codex => Some("OpenAI"),
+            Self::Gemini => Some("Google"),
+            Self::Ollama => None,
         }
     }
     pub fn website(self) -> &'static str {
@@ -56,6 +65,7 @@ impl Agent {
             Self::Claude => "https://claude.com/claude-code",
             Self::Codex => "https://developers.openai.com/codex/cli",
             Self::Gemini => "https://geminicli.com",
+            Self::Ollama => "https://ollama.com/download",
         }
     }
     fn sign_in(self) -> &'static str {
@@ -63,23 +73,25 @@ impl Agent {
             Self::Claude => "claude",
             Self::Codex => "codex login",
             Self::Gemini => "gemini",
+            Self::Ollama => "ollama serve",
         }
     }
 }
 
 /// Qué herramientas de Caudal recibe.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Access {
     /// Consultar cifras.
     Read,
     /// Además, leer los documentos y dejar propuestas.
     Propose,
+    /// Consultar y pedir cambios, que quedan por confirmar en esa respuesta del chat.
+    Chat(String),
 }
 
 #[derive(Debug, Clone)]
 pub struct Request {
-    pub agent: Agent,
-    pub binary: PathBuf,
+    pub installed: Installed,
     /// El propio Caudal, que hace de servidor MCP.
     pub caudal: PathBuf,
     pub data_dir: PathBuf,
@@ -103,6 +115,8 @@ pub enum Event {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
+    /// Está instalado, pero hay que abrirlo.
+    NotRunning(Agent),
     NotSignedIn(Agent),
     LimitReached(Agent),
     /// Su empresa ya no permite usarlo con el tipo de cuenta de la persona.
@@ -116,6 +130,7 @@ pub enum Failure {
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::NotRunning(a) => write!(f, "{} no está abierto. Ábrelo y vuelve a intentar.", a.name()),
             Self::NotSignedIn(a) => write!(
                 f,
                 "{} no tiene la sesión iniciada. Abre una terminal, ejecuta «{}» y vuelve a intentar.",
@@ -139,6 +154,10 @@ impl std::error::Error for Failure {}
 
 /// Ejecuta el agente hasta que termina. Soltar el futuro lo detiene.
 pub async fn run(request: &Request, mut on_event: impl FnMut(Event)) -> Result<(), Failure> {
+    if request.installed.agent == Agent::Ollama {
+        let work = ollama::run(request, &mut on_event);
+        return tokio::time::timeout(request.timeout, work).await.map_err(|_| Failure::TimedOut)?;
+    }
     let other = |e: std::io::Error| Failure::Other(e.to_string());
     let mut command = command::build(request).map_err(other)?;
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
@@ -164,7 +183,7 @@ pub async fn run(request: &Request, mut on_event: impl FnMut(Event)) -> Result<(
             String::from_utf8_lossy(&text).into_owned()
         };
         let read = async {
-            let mut reader = events::Reader::new(request.agent);
+            let mut reader = events::Reader::new(request.installed.agent);
             let mut lines = BufReader::new(stdout?).lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 reader.line(&line).into_iter().for_each(&mut on_event);

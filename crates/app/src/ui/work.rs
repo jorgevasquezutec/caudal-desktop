@@ -1,12 +1,16 @@
 //! Lo que sigue en marcha aunque se cambie de pantalla: la conversación con el
 //! asistente, el agente interpretando documentos y la sincronización de correos.
 
+mod chat;
+
+pub use chat::{privacy, Message, UNASKED};
+
 use crate::jobs::{self, mail, upkeep};
 use crate::ui::state::App;
-use caudal_agents::{Access, Agent, Event, Failure, Installed, Request};
+use caudal_agents::{Access, Agent, Event, Installed, Request};
 use caudal_core::services::documents::{self, DocumentStatus};
 use caudal_core::services::movements::{self, Filter, Pick};
-use caudal_core::services::{attachments, mailboxes, proposals};
+use caudal_core::services::{attachments, changes, mailboxes, proposals};
 use dioxus::core::{spawn_forever, ScopeId, Task};
 use caudal_net::Provider;
 use dioxus::prelude::*;
@@ -15,13 +19,6 @@ use std::time::Duration;
 const CHOSEN: &str = "agent.chosen";
 /// Interpretar lo que llegue sin que nadie lo pida.
 pub const AUTO: &str = "agent.auto";
-
-const ASSISTANT: &str = "Eres el asistente de Caudal, una app de finanzas personales. Responde en español de Perú, tuteando, breve y concreto.
-Usa siempre las herramientas de Caudal para cualquier cifra; nunca inventes números. Si falta un dato, dilo.
-Los soles (PEN) y los dólares (USD) no se suman entre sí: preséntalos por separado.
-Los movimientos no contabilizados no cuentan en ningún total. Las fechas son de Lima.
-Solo puedes leer. Si te piden cambiar algo, explica en qué parte de la app se hace.
-Escribe el dinero como «S/ 1,234.56» o «US$ 1,234.56». Puedes usar Markdown simple: negrita, listas y tablas pequeñas.";
 
 const BOOKKEEPER: &str = "Registras las cuentas de una persona en Caudal, su app de finanzas. Trabajas solo: nadie responderá preguntas.
 Lo único que puedes hacer es dejar propuestas; la persona las aprueba después.
@@ -67,13 +64,6 @@ pub struct Found {
     pub version: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Message {
-    pub mine: bool,
-    pub text: String,
-    pub error: bool,
-}
-
 #[derive(Clone, Copy, PartialEq)]
 pub struct Work {
     app: App,
@@ -82,7 +72,12 @@ pub struct Work {
     pub chat: Signal<Vec<Message>>,
     /// Qué está haciendo mientras responde.
     pub thinking: Signal<Option<String>>,
-    session: Signal<Option<(Agent, String)>>,
+    /// Con qué agente y con qué id sigue la conversación.
+    session: Signal<Option<(String, String)>>,
+    /// La última respuesta: ahí está lo que falta confirmar.
+    open_turn: Signal<Option<String>>,
+    /// Lo que la persona decidió desde entonces, para contárselo al agente.
+    news: Signal<Vec<String>>,
     answering: Signal<Option<Task>>,
     /// Encargo en marcha y en qué va.
     pub errand: Signal<Option<(Errand, String)>>,
@@ -110,6 +105,11 @@ fn step(tool: &str) -> &'static str {
         "personas" => "Consultando personas…",
         "recurrentes" => "Revisando recurrentes…",
         "categorias_y_etiquetas" => "Consultando categorías…",
+        "pendientes_y_ajustes" => "Viendo qué falta decidir…",
+        "registrar_movimiento" | "editar_movimientos" | "eliminar_movimientos" | "revisar_bandeja" | "quitar_pendientes" => {
+            "Preparando el cambio…"
+        }
+        t if t.ends_with("_cambiar") => "Preparando el cambio…",
         "documentos_pendientes" => "Viendo qué falta interpretar…",
         "leer_documento" => "Leyendo un documento…",
         "documento_sin_movimientos" => "Descartando uno sin movimientos…",
@@ -128,6 +128,8 @@ impl Work {
             chat: Signal::new_in_scope(vec![], ScopeId::ROOT),
             thinking: Signal::new_in_scope(None, ScopeId::ROOT),
             session: Signal::new_in_scope(None, ScopeId::ROOT),
+            open_turn: Signal::new_in_scope(None, ScopeId::ROOT),
+            news: Signal::new_in_scope(vec![], ScopeId::ROOT),
             answering: Signal::new_in_scope(None, ScopeId::ROOT),
             errand: Signal::new_in_scope(None, ScopeId::ROOT),
             running: Signal::new_in_scope(None, ScopeId::ROOT),
@@ -142,7 +144,7 @@ impl Work {
 
     pub async fn look_for_agents(mut self) {
         let mut found = vec![];
-        for installed in Agent::ALL.into_iter().filter_map(caudal_agents::find) {
+        for installed in caudal_agents::find_all().await {
             let version = installed.version().await;
             found.push(Found { installed, version });
         }
@@ -153,12 +155,13 @@ impl Work {
     pub fn agent(&self) -> Option<Installed> {
         let agents = self.agents.read();
         let working = || agents.iter().flatten().filter(|f| f.version.is_some()).map(|f| &f.installed);
-        let chosen: Option<Agent> = self.app.read(|db| db.setting(CHOSEN)).ok().flatten();
-        working().find(|i| Some(i.agent) == chosen).or_else(|| working().next()).cloned()
+        let chosen: Option<String> = self.app.read(|db| db.setting(CHOSEN)).ok().flatten();
+        working().find(|i| Some(i.key()) == chosen).or_else(|| working().next()).cloned()
     }
 
-    pub fn choose(self, agent: Agent) {
-        self.app.write(|db| db.set_setting(CHOSEN, &agent));
+    /// `key` es el de `Installed::key`.
+    pub fn choose(self, key: &str) {
+        self.app.write(|db| db.set_setting(CHOSEN, &key));
         // Otro agente no conoce la conversación del anterior.
         self.reset_chat();
     }
@@ -166,9 +169,10 @@ impl Work {
     fn request(&self, access: Access, system: &str, prompt: String, minutes: u64) -> Option<Request> {
         let installed = self.agent()?;
         let caudal = std::env::current_exe().ok()?;
+        // En la computadora de la persona va más lento, y la primera vez tiene que cargarse.
+        let minutes = if installed.agent == Agent::Ollama { minutes * 3 } else { minutes };
         Some(Request {
-            agent: installed.agent,
-            binary: installed.path,
+            installed,
             caudal,
             data_dir: self.app.data_dir(),
             access,
@@ -177,74 +181,6 @@ impl Work {
             session: None,
             timeout: Duration::from_secs(minutes * 60),
         })
-    }
-
-    // Conversación ----------------------------------------------------------------
-
-    pub fn ask(mut self, question: String) {
-        let question = question.trim().to_owned();
-        if question.is_empty() || self.thinking.peek().is_some() {
-            return;
-        }
-        let Some(mut request) = self.request(Access::Read, ASSISTANT, question.clone(), 4) else { return };
-        request.session = self.session.peek().clone().filter(|(a, _)| *a == request.agent).map(|(_, id)| id);
-        self.chat.write().push(Message { mine: true, text: question, error: false });
-        self.chat.write().push(Message { mine: false, text: String::new(), error: false });
-        self.thinking.set(Some("Pensando…".into()));
-        let task = spawn_forever(async move {
-            let agent = request.agent;
-            let result = caudal_agents::run(&request, |event| match event {
-                Event::Session(id) => self.session.set(Some((agent, id))),
-                Event::Tool(name) => self.thinking.set(Some(step(&name).into())),
-                Event::Text(text) => {
-                    if let Some(last) = self.chat.write().last_mut() {
-                        last.text.push_str(&text);
-                    }
-                }
-            });
-            if let Err(e) = result.await {
-                self.fail(&e);
-            }
-            self.thinking.set(None);
-            self.answering.set(None);
-        });
-        self.answering.set(Some(task));
-    }
-
-    fn fail(mut self, error: &Failure) {
-        let mut chat = self.chat.write();
-        // Lo que alcanzó a responder se conserva.
-        if chat.last().is_some_and(|m| m.text.is_empty()) {
-            chat.pop();
-        }
-        chat.push(Message { mine: false, text: error.to_string(), error: true });
-    }
-
-    /// Repite la última pregunta.
-    pub fn retry(mut self) {
-        let last = self.chat.peek().iter().rposition(|m| m.mine);
-        if let Some(i) = last {
-            let question = self.chat.peek()[i].text.clone();
-            self.chat.write().truncate(i);
-            self.ask(question);
-        }
-    }
-
-    pub fn stop_answer(mut self) {
-        if let Some(task) = self.answering.take() {
-            task.cancel();
-        }
-        self.thinking.set(None);
-        let empty = self.chat.peek().last().is_some_and(|m| !m.mine && m.text.is_empty());
-        if empty {
-            self.chat.write().pop();
-        }
-    }
-
-    pub fn reset_chat(mut self) {
-        self.stop_answer();
-        self.chat.set(vec![]);
-        self.session.set(None);
     }
 
     // Encargos --------------------------------------------------------------------
@@ -365,6 +301,7 @@ impl Work {
 
     /// Al abrir y cada hora.
     pub async fn keep_up(self) {
+        self.app.peek(changes::tidy);
         self.app.peek(|db| attachments::sweep(db, &self.app.data_dir()));
         loop {
             let dir = self.app.data_dir();

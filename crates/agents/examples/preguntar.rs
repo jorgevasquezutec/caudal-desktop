@@ -1,17 +1,21 @@
-//! `cargo run -p caudal-agents --example preguntar -- claude <caudal> <datos> [leer|proponer] "pregunta" [sesión]`
+//! `cargo run -p caudal-agents --example preguntar -- <claude|codex|gemini|ollama:modelo> <caudal> <datos> <leer|proponer|respuesta> "pregunta" [sesión]`
 
-use caudal_agents::{find, run, Access, Agent, Request};
+use caudal_agents::{find_all, run, Access, Request};
 
 #[tokio::main]
 async fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let agent = Agent::ALL.into_iter().find(|a| a.binary() == args[0]).expect("claude, codex o gemini");
+    let mut found = find_all().await;
+    found.retain(|i| i.key() == args[0]);
     let request = Request {
-        agent,
-        binary: find(agent).expect("no está instalado").path,
+        installed: found.pop().expect("no está instalado"),
         caudal: args[1].clone().into(),
         data_dir: args[2].clone().into(),
-        access: if args[3] == "leer" { Access::Read } else { Access::Propose },
+        access: match args[3].as_str() {
+            "leer" => Access::Read,
+            "proponer" => Access::Propose,
+            turn => Access::Chat(turn.into()),
+        },
         system: "Responde en español, breve. Usa las herramientas de Caudal para cualquier cifra.".into(),
         prompt: args[4].clone(),
         session: args.get(5).cloned(),

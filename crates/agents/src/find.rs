@@ -1,7 +1,7 @@
 //! Dónde está instalado cada agente. Una app abierta desde Finder no hereda el
 //! PATH de la terminal, así que también se mira en los lugares habituales.
 
-use crate::Agent;
+use crate::{ollama, Agent};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::process::Command;
@@ -9,12 +9,75 @@ use tokio::process::Command;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Installed {
     pub agent: Agent,
+    /// Su programa; vacío si es un modelo de la computadora.
     pub path: PathBuf,
+    pub model: Option<Model>,
+}
+
+/// Un modelo que corre en la computadora.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Model {
+    pub name: String,
+    /// Bytes: casi lo mismo ocupa en memoria al usarlo.
+    pub size: u64,
+}
+
+impl Model {
+    /// Si ocuparía más de la mitad de la memoria, que además usan los otros programas.
+    pub fn is_heavy(&self, memory: u64) -> bool {
+        self.size + self.size / 3 > memory / 2
+    }
+}
+
+/// Memoria de la computadora, en bytes.
+#[cfg(unix)]
+pub fn memory() -> Option<u64> {
+    // SAFETY: solo consulta dos números del sistema.
+    let (pages, size) = unsafe { (libc::sysconf(libc::_SC_PHYS_PAGES), libc::sysconf(libc::_SC_PAGESIZE)) };
+    Some(u64::try_from(pages).ok()? * u64::try_from(size).ok()?)
+}
+#[cfg(windows)]
+pub fn memory() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut status = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    // SAFETY: recibe la estructura que pide, con su tamaño puesto.
+    (unsafe { GlobalMemoryStatusEx(&mut status) } != 0).then_some(status.ullTotalPhys)
 }
 
 impl Installed {
+    /// Distingue también entre dos modelos de la misma computadora.
+    pub fn key(&self) -> String {
+        match &self.model {
+            Some(m) => format!("{}:{}", self.agent.binary(), m.name),
+            None => self.agent.binary().to_owned(),
+        }
+    }
+    pub fn label(&self) -> String {
+        match &self.model {
+            Some(m) => format!("{} · {}", m.name, self.agent.name()),
+            None => self.agent.name().to_owned(),
+        }
+    }
+    /// Un aviso si usar este modelo puede dejar a la computadora sin memoria.
+    pub fn warning(&self) -> Option<String> {
+        let (model, memory) = (self.model.as_ref()?, memory()?);
+        let gigas = |bytes: u64| (bytes as f64 / 1e9).round();
+        (ollama::is_here() && model.is_heavy(memory)).then(|| {
+            format!(
+                "{} ocupa {} GB y tu computadora tiene {} GB de memoria para todo: puede ponerse muy lenta. Uno más chico irá mejor.",
+                model.name,
+                gigas(model.size),
+                gigas(memory),
+            )
+        })
+    }
+
     /// Lo que responde a `--version`; sirve para saber que de verdad arranca.
     pub async fn version(&self) -> Option<String> {
+        if let Some(model) = &self.model {
+            // Lo acaba de decir Ollama: no hay nada que ejecutar.
+            return Some(format!("{:.1} GB, en tu computadora", model.size as f64 / 1e9));
+        }
         let mut command = command(&self.path);
         command.arg("--version").kill_on_drop(true);
         let output = tokio::time::timeout(Duration::from_secs(10), command.output()).await.ok()?.ok()?;
@@ -110,18 +173,26 @@ fn find_in(agent: Agent, dirs: impl IntoIterator<Item = PathBuf>) -> Option<Inst
         .filter(|d| d.is_absolute())
         .flat_map(|d| endings.iter().map(move |end| d.join(format!("{}{end}", agent.binary()))));
     let path = paths.find(|p| is_program(p))?;
-    Some(Installed { agent, path })
+    Some(Installed { agent, path, model: None })
 }
 
 /// `CAUDAL_CLAUDE`, `CAUDAL_CODEX` y `CAUDAL_GEMINI` permiten indicar otro lugar.
 pub fn find(agent: Agent) -> Option<Installed> {
     if let Some(path) = std::env::var_os(format!("CAUDAL_{}", agent.binary().to_uppercase())) {
         let path = PathBuf::from(path);
-        return is_program(&path).then_some(Installed { agent, path });
+        return is_program(&path).then_some(Installed { agent, path, model: None });
     }
     let path = std::env::var_os("PATH").unwrap_or_default();
     let usual = dirs::home_dir().map(|h| usual_dirs(&h)).unwrap_or_default();
     find_in(agent, std::env::split_paths(&path).chain(usual))
+}
+
+/// Todos los que hay: los programas instalados y los modelos de Ollama.
+pub async fn find_all() -> Vec<Installed> {
+    let programs = Agent::ALL.into_iter().filter(|a| *a != Agent::Ollama).filter_map(find);
+    let mut found: Vec<_> = programs.collect();
+    found.extend(ollama::models().await);
+    found
 }
 
 #[cfg(all(test, unix))]
@@ -169,6 +240,15 @@ mod tests {
             std::fs::write(&target, "").unwrap();
             assert_eq!(shim_target(&bin.join("x.cmd")), Some(target));
         }
+    }
+
+    #[test]
+    fn avisa_cuando_un_modelo_no_cabe_comodo() {
+        let gb = 1_000_000_000;
+        let model = |size| Model { name: "x".into(), size };
+        assert!(model(9 * gb).is_heavy(18 * gb), "el caso que dejó a una Mac sin memoria");
+        assert!(!model(6 * gb).is_heavy(18 * gb) && model(6 * gb).is_heavy(8 * gb));
+        assert!(memory().unwrap() > gb);
     }
 
     #[test]

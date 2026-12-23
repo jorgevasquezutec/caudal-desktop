@@ -53,8 +53,7 @@ async fn check() {
 
     let system = "Primera línea\ncon \"comillas\", 100% y ^&|<>\nfin\\";
     let request = Request {
-        agent: Agent::Codex,
-        binary: found.path,
+        installed: found,
         caudal: r"C:\Program Files\Caudal\caudal.exe".into(),
         data_dir: dir.path().join("datos"),
         access: Access::Read,

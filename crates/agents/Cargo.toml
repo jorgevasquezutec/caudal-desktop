@@ -8,6 +8,8 @@ rust-version.workspace = true
 
 [dependencies]
 dirs = "6"
+# Solo para hablar con Ollama, en esta computadora.
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
@@ -20,6 +22,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_System_JobObjects",
+    "Win32_System_SystemInformation",
     "Win32_System_Threading",
 ] }
 

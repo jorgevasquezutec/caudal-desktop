@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-const NEXT: &str = "Todavía NO está hecho: la persona lo ve en una tarjeta con el botón Confirmar. No digas que ya se hizo.";
+const NEXT: &str = "Quedó en una tarjeta de la app, donde la persona lo confirma. No está hecho todavía: descríbelo sin decir que ya se hizo.";
 const MAX_LISTED: usize = 60;
 
 #[derive(Deserialize, schemars::JsonSchema)]

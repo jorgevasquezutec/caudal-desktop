@@ -4,7 +4,7 @@
 use crate::ui::kit::{Button, Card, Drawer, Modal, TextField, Variant};
 use crate::ui::pages::assistant::AgentPicker;
 use crate::ui::state::{use_app, Route};
-use crate::ui::work::{uncategorized, use_work, Errand};
+use crate::ui::work::{privacy, uncategorized, use_work, Errand};
 use caudal_core::dates::{lima_date, relative_date};
 use caudal_core::services::documents::{self, Document, DocumentSource, DocumentStatus};
 use dioxus::prelude::*;
@@ -27,7 +27,7 @@ pub fn Waiting() -> Element {
         return rsx! {};
     }
     let agent = work.agent();
-    let company = agent.as_ref().map(|a| a.agent.company());
+    let where_to = agent.as_ref().map(privacy);
     let hidden = (waiting as usize).saturating_sub(pending.len());
     rsx! {
         Card { title: "Para tu agente",
@@ -50,11 +50,11 @@ pub fn Waiting() -> Element {
                         }
                         AgentPicker {}
                     }
-                    if let Some(company) = company {
-                        p { class: "gmail__lead", "Lo que tu agente lea se envía a {company} con tu propia sesión y gasta de tu plan. Solo deja propuestas para que las apruebes." }
+                    if let Some(where_to) = where_to {
+                        p { class: "gmail__lead", "Lo que tu agente lea {where_to}. Solo deja propuestas para que las apruebes." }
                     }
                 } else if work.agents.read().is_some() {
-                    p { class: "gmail__lead", "Para interpretar esto hace falta un agente: Claude Code, Codex o Gemini CLI." }
+                    p { class: "gmail__lead", "Para interpretar esto hace falta un agente: Claude Code, Codex, Gemini CLI u Ollama." }
                     button { r#type: "button", class: "asistente__link", onclick: move |_| app.go(Route::Agents), "Ver cómo instalar uno" }
                 }
                 ul { class: "inbox__list", aria_label: "Documentos por interpretar",

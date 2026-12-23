@@ -1,9 +1,12 @@
-//! Conversación con el agente de la persona. Solo consulta: no cambia nada.
+//! Conversación con el agente de la persona: consulta sus cuentas y pide cambios,
+//! que aparecen en una tarjeta para confirmarlos.
 
-use crate::ui::kit::{cx, Card, PageHead};
+use crate::ui::kit::{cx, Button, Card, PageHead, Variant};
 use crate::ui::markdown::Markdown;
-use crate::ui::work::{use_work, Found, Message, Work};
-use caudal_agents::Agent;
+use crate::ui::state::use_app;
+use crate::ui::work::{privacy, use_work, Found, Message, Work};
+use caudal_agents::{Agent, Installed};
+use caudal_core::services::changes::{self, ChangeStatus, Entry};
 use dioxus::prelude::*;
 
 const SUGGESTIONS: [&str; 4] = [
@@ -16,12 +19,13 @@ const SUGGESTIONS: [&str; 4] = [
 #[component]
 pub fn Assistant() -> Element {
     let work = use_work();
+    let lead = match work.agent() {
+        Some(agent) => format!("Pregúntale a tus cuentas o pídele cambios. Lo que consulte {}.", privacy(&agent)),
+        None => "Pregúntale a tus cuentas o pídele cambios, con el agente que ya usas.".into(),
+    };
     rsx! {
         div { class: "asistente__screen",
-            PageHead {
-                title: "Asistente IA",
-                lead: "Pregúntale a tus cuentas con el agente que ya usas. Lo que consulte se envía a la empresa de ese agente, con tu propia sesión.",
-            }
+            PageHead { title: "Asistente IA", lead }
             if work.agents.read().is_none() {
                 p { class: "asistente__muted", role: "status", "Buscando tus agentes…" }
             } else if work.agent().is_some() {
@@ -41,7 +45,7 @@ pub fn Missing() -> Element {
     rsx! {
         Card { title: "Falta un agente",
             p { class: "asistente__lead",
-                "Caudal no trae una IA propia: usa la que ya tienes. Instala uno de estos programas, inicia sesión en él y vuelve a buscar."
+                "Caudal no trae una IA propia: usa la que ya tienes. Instala uno de estos programas, inicia sesión en él y vuelve a buscar. Con Ollama no hace falta sesión: descarga un modelo que use herramientas y todo ocurre en tu computadora."
             }
             ul { class: "asistente__list",
                 for agent in Agent::ALL {
@@ -71,9 +75,9 @@ pub fn Missing() -> Element {
 #[component]
 pub fn AgentPicker() -> Element {
     let work = use_work();
-    let current = work.agent().map(|i| i.agent);
-    let working: Vec<Agent> =
-        work.agents.read().iter().flatten().filter(|f| f.version.is_some()).map(|f| f.installed.agent).collect();
+    let current = work.agent();
+    let working: Vec<Installed> =
+        work.agents.read().iter().flatten().filter(|f| f.version.is_some()).map(|f| f.installed.clone()).collect();
     let busy = work.thinking.read().is_some() || work.errand.read().is_some();
     let fixed = working.len() < 2 || busy;
     rsx! {
@@ -81,13 +85,9 @@ pub fn AgentPicker() -> Element {
             class: "assistant__option-select",
             aria_label: "Agente",
             disabled: fixed,
-            onchange: move |e| {
-                if let Some(agent) = Agent::ALL.into_iter().find(|a| a.binary() == e.value()) {
-                    work.choose(agent);
-                }
-            },
+            onchange: move |e| work.choose(&e.value()),
             for agent in working {
-                option { key: "{agent.binary()}", value: "{agent.binary()}", selected: Some(agent) == current, "{agent.name()}" }
+                option { key: "{agent.key()}", value: "{agent.key()}", selected: Some(&agent) == current.as_ref(), "{agent.label()}" }
             }
         }
     }
@@ -111,11 +111,16 @@ fn Chat() -> Element {
         document::eval("const l = document.getElementById('conversacion'); if (l) l.scrollTop = l.scrollHeight;");
     });
     rsx! {
-        div { class: "assistant__option-bar", AgentPicker {} }
+        div { class: "assistant__option-bar",
+            AgentPicker {}
+            if let Some(warning) = work.agent().and_then(|a| a.warning()) {
+                p { class: "assistant__option-warning", "{warning}" }
+            }
+        }
         div { class: "assistant__list", id: "conversacion", aria_live: "polite",
             if messages.is_empty() {
                 div { class: "assistant__empty",
-                    p { "Pregunta lo que quieras sobre tu plata. Solo puedo leer, no cambio nada." }
+                    p { "Pregunta lo que quieras sobre tu plata, o pide un cambio: «gasté 25 soles en taxi», «elimina el pago de ayer en la farmacia». Antes de hacerlo te lo muestro para que lo confirmes." }
                     div { class: "assistant__chips",
                         for s in SUGGESTIONS {
                             button { key: "{s}", r#type: "button", class: "assistant__suggestion", onclick: move |_| work.ask(s.into()), "{s}" }
@@ -124,7 +129,7 @@ fn Chat() -> Element {
                 }
             }
             for (i, message) in messages.iter().cloned().enumerate() {
-                Bubble { key: "{i}", message, work, can_retry: i == last && thinking.is_none() }
+                Bubble { key: "{i}", message, work, last: i == last, busy: thinking.is_some() }
             }
             if let Some(step) = thinking.clone() {
                 div { class: "assistant__status", role: "status",
@@ -143,7 +148,7 @@ fn Chat() -> Element {
                     rows: 2,
                     maxlength: 2000,
                     autofocus: true,
-                    placeholder: "Escribe tu pregunta",
+                    placeholder: "Pregunta algo o pide un cambio",
                     aria_label: "Tu pregunta",
                     value: "{draft}",
                     oninput: move |e| draft.set(e.value()),
@@ -166,9 +171,16 @@ fn Chat() -> Element {
 }
 
 #[component]
-fn Bubble(message: Message, work: Work, can_retry: bool) -> Element {
+fn Bubble(message: Message, work: Work, last: bool, busy: bool) -> Element {
+    // Mientras responde todavía puede retirar o agregar cambios.
+    let turn = message.turn.clone().filter(|_| !(last && busy));
+    let changes = rsx! {
+        if let Some(turn) = turn {
+            Changes { turn, work }
+        }
+    };
     if message.text.is_empty() {
-        return rsx! {};
+        return changes;
     }
     if message.mine {
         return rsx! { div { class: "assistant__user-row", div { class: "assistant__user-bubble", "{message.text}" } } };
@@ -178,12 +190,90 @@ fn Bubble(message: Message, work: Work, can_retry: bool) -> Element {
             div { class: cx(&[("assistant__bot-bubble", true), ("assistant__error-bubble", message.error)]),
                 if message.error {
                     p { "{message.text}" }
-                    if can_retry {
+                    if last && !busy {
                         button { r#type: "button", class: "assistant__retry", onclick: move |_| work.retry(), "Reintentar" }
                     }
                 } else {
                     Markdown { source: message.text }
                 }
+            }
+        }
+        {changes}
+    }
+}
+
+/// Lo que se pidió en una respuesta, y en qué quedó.
+#[component]
+fn Changes(turn: String, work: Work) -> Element {
+    let app = use_app();
+    let mut list = app.read(|db| changes::of_turn(db, &turn))?;
+    if list.is_empty() {
+        return rsx! {};
+    }
+    // Lo que se quitó no estorba; si se quitó todo, se dice.
+    list.retain(|e| e.status != ChangeStatus::Canceled);
+    let has = |status| list.iter().any(|e| e.status == status);
+    let (pending, done) = (has(ChangeStatus::Pending), has(ChangeStatus::Done));
+    let state = if pending {
+        "Por confirmar"
+    } else if done {
+        "Hecho"
+    } else if list.is_empty() {
+        "Cancelado: no se hizo ningún cambio"
+    } else {
+        "Deshecho: quedó como estaba"
+    };
+    let waiting = list.iter().filter(|e| e.status == ChangeStatus::Pending).count();
+    let careful = list.iter().any(|e| e.effect.careful);
+    let (confirm, cancel, undo) = (turn.clone(), turn.clone(), turn.clone());
+    rsx! {
+        section { class: cx(&[("changes__card", true), ("changes__card-pending", pending)]), aria_label: "{state}",
+            p { class: "changes__state", role: "status", "{state}" }
+            ul { class: "changes__list",
+                for e in list {
+                    Change { key: "{e.id}", entry: e, turn: turn.clone(), work, can_remove: waiting > 1 }
+                }
+            }
+            if pending {
+                div { class: "changes__actions",
+                    Button { variant: Variant::Secondary, onclick: move |_| work.cancel_changes(&cancel, None), "Cancelar" }
+                    Button {
+                        variant: if careful { Variant::Danger } else { Variant::Primary },
+                        onclick: move |_| { work.confirm_changes(&confirm); },
+                        if waiting > 1 { "Confirmar los {waiting}" } else { "Confirmar" }
+                    }
+                }
+            } else if done {
+                button { r#type: "button", class: "assistant__retry", onclick: move |_| { work.undo_changes(&undo); }, "Deshacer" }
+            }
+        }
+    }
+}
+
+#[component]
+fn Change(entry: Entry, turn: String, work: Work, can_remove: bool) -> Element {
+    let effect = entry.effect;
+    let id = entry.id;
+    let title = effect.title.clone();
+    rsx! {
+        li { class: "changes__item",
+            div { class: "changes__head",
+                strong { "{effect.title}" }
+                if can_remove && entry.status == ChangeStatus::Pending {
+                    button {
+                        r#type: "button",
+                        class: "asistente__link",
+                        aria_label: "Quitar: {title}",
+                        onclick: move |_| work.cancel_changes(&turn, Some(&id)),
+                        "Quitar"
+                    }
+                }
+            }
+            for line in effect.lines {
+                p { class: "changes__line", "{line}" }
+            }
+            if let Some(warning) = effect.warning {
+                p { class: "changes__warning", "{warning}" }
             }
         }
     }

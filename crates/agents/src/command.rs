@@ -30,10 +30,11 @@ decision = "allow"
 priority = 950
 "#;
 
-fn mcp_args(r: &Request) -> Vec<&'static str> {
-    match r.access {
+pub fn mcp_args(r: &Request) -> Vec<&str> {
+    match &r.access {
         Access::Read => vec!["mcp", "--solo-lectura"],
         Access::Propose => vec!["mcp"],
+        Access::Chat(turn) => vec!["mcp", "--conversacion", turn],
     }
 }
 
@@ -47,7 +48,7 @@ fn server(r: &Request) -> Value {
 
 /// Una carpeta propia y estable: ahí guarda cada agente sus conversaciones, y no
 /// encuentra instrucciones ni proyectos de la persona.
-fn work_dir(r: &Request) -> io::Result<PathBuf> {
+pub fn work_dir(r: &Request) -> io::Result<PathBuf> {
     let dir = r.data_dir.join("agente");
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
@@ -55,7 +56,7 @@ fn work_dir(r: &Request) -> io::Result<PathBuf> {
 
 pub fn build(r: &Request) -> io::Result<Command> {
     let dir = work_dir(r)?;
-    let mut c = find::command(&r.binary);
+    let mut c = find::command(&r.installed.path);
     c.current_dir(&dir).env("NO_COLOR", "1");
     // Abierto desde otro agente (al desarrollar), no debe creerse parte de él.
     for (name, _) in std::env::vars_os() {
@@ -64,10 +65,12 @@ pub fn build(r: &Request) -> io::Result<Command> {
             c.env_remove(&*name);
         }
     }
-    match r.agent {
+    match r.installed.agent {
         Agent::Claude => claude(r, &mut c),
         Agent::Codex => codex(r, &mut c),
         Agent::Gemini => gemini(r, &mut c, &dir)?,
+        // No tiene programa: habla con él `ollama::run`.
+        Agent::Ollama => return Err(io::ErrorKind::Unsupported.into()),
     }
     Ok(c)
 }
