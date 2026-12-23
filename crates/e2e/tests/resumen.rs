@@ -66,7 +66,7 @@ fn vacia_no_muestra_pendientes_ni_tendencia() {
     app.dont_see("Pendientes").dont_see("Lo que viene").dont_see("Tendencia mensual");
 
     let previous = last.label();
-    app.click(&format!("Ver {} →", previous.split(' ').next().unwrap())).see(&previous).see("Sin movimientos este mes");
+    app.click(&format!("Ver {}", previous.split(' ').next().unwrap())).see(&previous).see("Sin movimientos este mes");
     app.click("Ver todos los meses").see("Todos los meses").dont_see("Sin movimientos este mes").see("Sin movimientos");
     assert!(!has(&mut app, "Ver todos los meses"));
     app.click("Este mes").see("recién empieza");
@@ -88,7 +88,7 @@ fn cuenta_el_mes_cerrado() {
     app.see("De S/ 3,000.00 que entraron, gastaste S/ 750.00 y te quedaron S/ 2,250.00.");
     app.see("Gasto por categoría").see("Gasto por origen").see("Ingreso por categoría").see("Ingreso por origen");
     // Con una sola moneda no hace falta nombrarla.
-    app.dont_see("SOLES").dont_see("TC SUNAT").dont_see("Apartados de");
+    app.dont_see("Soles ·").dont_see("TC SUNAT").dont_see("Apartados de");
 
     app.js("document.querySelectorAll('.insights__pace-hit')[4].dispatchEvent(new MouseEvent('mouseenter'))");
     app.see("Día 5 · Este mes S/ 600.00 ·").see("S/ 300.00");
@@ -140,7 +140,7 @@ fn cada_grafico_abre_sus_movimientos() {
 
     // Desde todos los meses, la lista tampoco se limita a uno.
     app.go("resumen").click("Ver todos los meses").see("Salió S/ 1,200.00").click("Comida: S/ 800.00");
-    app.see("+ Nuevo movimiento").see("Todos los meses").see("METRO").dont_see("FARMACIA SALUD");
+    app.see("+ Nuevo movimiento").see("Todas las fechas").see("METRO").dont_see("FARMACIA SALUD");
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn la_segunda_moneda_va_plegada_y_no_se_suma() {
     });
     last_month(&mut app);
     app.see("Salió S/ 128.40").see("Con dólares al TC SUNAT: saldo ≈ +S/ 59.10 · 1 mov. USD sin TC");
-    app.see("SOLES · PEN").see("DÓLARES · USD Ingresos US$ 50.00 Gastos US$ 20.00").dont_see("Ingreso por categoría");
+    app.see("Soles · PEN").see("Dólares · USD Ingresos US$ 50.00 Gastos US$ 20.00").dont_see("Ingreso por categoría");
 
     app.click("Ver detalle de Dólares").see("Ingreso por categoría").see("Saldo +US$ 30.00");
     app.click("Ocultar detalle").dont_see("Ingreso por categoría");
@@ -166,7 +166,7 @@ fn solo_en_dolares_es_la_moneda_principal() {
         add(db, month(db, 1), 2, "TIENDA ONLINE", None, NewMovement { currency: Currency::Usd, ..spent(20) });
     });
     last_month(&mut app);
-    app.see("Salió US$ 20.00").see("Gasto por categoría").dont_see("DÓLARES").dont_see("TC SUNAT");
+    app.see("Salió US$ 20.00").see("Gasto por categoría").dont_see("Dólares ·").dont_see("TC SUNAT");
     assert!(!has(&mut app, "Ver detalle"));
 }
 
@@ -221,9 +221,9 @@ fn pendientes_lleva_a_cada_pantalla() {
     app.see("Alquiler -S/ 900.00");
 
     app.click("Tienes 3 movimientos por revisar").dont_see("Pendientes al día de hoy");
-    assert_eq!(section(&mut app), "nav-movimientos");
+    assert_eq!(section(&mut app), "nav-por-revisar");
     app.go("resumen").click("Te deben S/ 4,000.00").dont_see("Pendientes al día de hoy");
-    assert_eq!(section(&mut app), "nav-movimientos");
+    assert_eq!(section(&mut app), "nav-por-cobrar");
 }
 
 #[test]

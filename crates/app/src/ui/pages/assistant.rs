@@ -1,9 +1,8 @@
 //! Conversación con el agente de la persona: consulta sus cuentas y pide cambios,
 //! que aparecen en una tarjeta para confirmarlos.
 
-use crate::ui::kit::{cx, Button, Card, PageHead, ProgressBar, Variant};
+use crate::ui::kit::{cx, Button, Card, IconButton, ProgressBar, Screen, Variant};
 use crate::ui::markdown::Markdown;
-use crate::ui::shell::Icon;
 use crate::ui::state::use_app;
 use crate::ui::work::{privacy, use_work, Found, Message, Voice, Work};
 use caudal_agents::{Agent, Installed};
@@ -20,17 +19,26 @@ const SUGGESTIONS: [&str; 4] = [
 #[component]
 pub fn Assistant() -> Element {
     let work = use_work();
-    let lead = match work.agent() {
-        Some(agent) => format!("Pregúntale a tus cuentas o pídele cambios. Lo que consulte {}.", privacy(&agent)),
-        None => "Pregúntale a tus cuentas o pídele cambios, con el agente que ya usas.".into(),
-    };
+    let ready = work.agent().is_some();
     rsx! {
-        div { class: "asistente__screen",
-            PageHead { title: "Asistente IA", lead }
+        Screen {
+            title: "Asistente IA",
+            flush: ready,
+            narrow: !ready,
+            tools: rsx! {
+                if ready {
+                    AgentPicker {}
+                }
+            },
+            actions: rsx! {
+                if ready && !work.chat.read().is_empty() {
+                    Button { variant: Variant::Secondary, onclick: move |_| work.reset_chat(), "Nueva conversación" }
+                }
+            },
             if work.agents.read().is_none() {
                 p { class: "asistente__muted", role: "status", "Buscando tus agentes…" }
-            } else if work.agent().is_some() {
-                section { class: "card__card asistente__chat", aria_label: "Conversación", Chat {} }
+            } else if ready {
+                section { class: "asistente__chat", aria_label: "Conversación", Chat {} }
             } else {
                 Missing {}
             }
@@ -59,17 +67,16 @@ pub fn Missing() -> Element {
                                 p { class: "asistente__key-error", "Está instalado, pero no arranca. Ábrelo en una terminal para ver por qué." }
                             }
                         }
-                        button {
-                            r#type: "button",
-                            class: "asistente__link",
-                            aria_label: "Cómo instalar {agent.name()}",
+                        Button {
+                            variant: Variant::Link,
+                            label: "Cómo instalar {agent.name()}",
                             onclick: move |_| { let _ = crate::opener::open(agent.website()); },
                             "Cómo instalarlo"
                         }
                     }
                 }
             }
-            button { r#type: "button", class: "asistente__link", onclick: move |_| async move { work.look_for_agents().await }, "Buscar otra vez" }
+            Button { variant: Variant::Link, onclick: move |_| async move { work.look_for_agents().await }, "Buscar otra vez" }
         }
     }
 }
@@ -116,15 +123,10 @@ fn Chat() -> Element {
         document::eval("const l = document.getElementById('conversacion'); if (l) l.scrollTop = l.scrollHeight;");
     });
     rsx! {
-        div { class: "assistant__option-bar",
-            AgentPicker {}
-            if let Some(warning) = work.agent().and_then(|a| a.warning()) {
-                p { class: "assistant__option-warning", "{warning}" }
-            }
-        }
         div { class: "assistant__list", id: "conversacion", aria_live: "polite",
             if messages.is_empty() {
                 div { class: "assistant__empty",
+                    h2 { class: "assistant__empty-title", "Pregúntale a tus cuentas o pídele cambios" }
                     p { "Pregunta lo que quieras sobre tu plata, o pide un cambio: «gasté 25 soles en taxi», «elimina el pago de ayer en la farmacia». Antes de hacerlo te lo muestro para que lo confirmes." }
                     div { class: "assistant__chips",
                         for s in SUGGESTIONS {
@@ -144,9 +146,6 @@ fn Chat() -> Element {
             }
         }
         div { class: "assistant__composer",
-            if !messages.is_empty() {
-                button { r#type: "button", class: "assistant__new-chat", onclick: move |_| work.reset_chat(), "Nueva conversación" }
-            }
             if voice == Voice::Off {
                 div { class: "assistant__input-row",
                     textarea {
@@ -167,17 +166,10 @@ fn Chat() -> Element {
                         },
                     }
                     if thinking.is_some() {
-                        button { r#type: "button", class: "assistant__stop", onclick: move |_| work.stop_answer(), "Detener" }
+                        Button { variant: Variant::Secondary, onclick: move |_| work.stop_answer(), "Detener" }
                     } else {
-                        button {
-                            r#type: "button",
-                            class: "assistant__stop assistant__mic",
-                            aria_label: "Hablar",
-                            title: "Hablar",
-                            onclick: move |_| work.talk(),
-                            Icon { d: MICROPHONE }
-                        }
-                        button { r#type: "button", class: "assistant__send", disabled: draft.read().trim().is_empty(), onclick: move |_| send(), "Enviar" }
+                        IconButton { label: "Hablar", d: MICROPHONE, onclick: move |()| work.talk() }
+                        Button { disabled: draft.read().trim().is_empty(), onclick: move |_| send(), "Enviar" }
                     }
                 }
             } else {
@@ -185,6 +177,14 @@ fn Chat() -> Element {
             }
             if let Some(done) = *work.voice_download.read() {
                 VoiceDownload { done, work }
+            }
+            if let Some(agent) = work.agent() {
+                p { class: "assistant__fine-print",
+                    "Lo que consulte {privacy(&agent)}."
+                    if let Some(warning) = agent.warning() {
+                        " {warning}"
+                    }
+                }
             }
         }
     }
@@ -222,11 +222,11 @@ fn Talking(voice: Voice, work: Work) -> Element {
             span { class: "assistant__meter", aria_hidden: "true", style: "transform:scaleX({level:.2})" }
             span { role: "status", "{label}" }
             span { class: "assistant__clock", role: "timer", "{clock}" }
-            button { r#type: "button", class: "assistant__stop", onclick: cancel, "Cancelar" }
+            Button { variant: Variant::Secondary, onclick: cancel, "Cancelar" }
             if matches!(voice, Voice::Listening { .. }) {
                 button {
                     r#type: "button",
-                    class: "assistant__send",
+                    class: "button__btn button__primary",
                     onmounted: move |e| async move { let _ = e.set_focus(true).await; },
                     onclick: move |_| work.finish_talking(),
                     "Listo"
@@ -242,7 +242,7 @@ pub fn VoiceDownload(done: f32, work: Work) -> Element {
     rsx! {
         div { class: "assistant__voice-offer",
             ProgressBar { value: f64::from(done), label: format!("Bajando el modelo de voz… {:.0}%", done * 100.0) }
-            button { r#type: "button", class: "asistente__link settings__start", onclick: move |_| work.stop_download(), "Cancelar la descarga" }
+            Button { variant: Variant::Link, onclick: move |_| work.stop_download(), "Cancelar la descarga" }
         }
     }
 }
@@ -268,7 +268,7 @@ fn Bubble(message: Message, work: Work, last: bool, busy: bool) -> Element {
                 if message.error {
                     p { "{message.text}" }
                     if last && !busy {
-                        button { r#type: "button", class: "assistant__retry", onclick: move |_| work.retry(), "Reintentar" }
+                        Button { variant: Variant::Link, onclick: move |_| work.retry(), "Reintentar" }
                     }
                 } else {
                     Markdown { source: message.text }
@@ -327,7 +327,7 @@ fn Changes(turn: String, work: Work) -> Element {
                     }
                 }
             } else if done {
-                button { r#type: "button", class: "assistant__retry", onclick: move |_| { work.undo_changes(&undo); }, "Deshacer" }
+                Button { variant: Variant::Link, onclick: move |_| { work.undo_changes(&undo); }, "Deshacer" }
             }
         }
     }
@@ -343,10 +343,9 @@ fn Change(entry: Entry, turn: String, work: Work, can_remove: bool) -> Element {
             div { class: "changes__head",
                 strong { "{effect.title}" }
                 if can_remove && entry.status == ChangeStatus::Pending {
-                    button {
-                        r#type: "button",
-                        class: "asistente__link",
-                        aria_label: "Quitar: {title}",
+                    Button {
+                        variant: Variant::Link,
+                        label: "Quitar: {title}",
                         onclick: move |_| work.cancel_changes(&turn, Some(&id)),
                         "Quitar"
                     }

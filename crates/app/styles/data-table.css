@@ -1,251 +1,182 @@
-.data-table__frame {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
+/* La lista de movimientos: de borde a borde, con el encabezado siempre a la vista. */
+.screen__body:has(> .data-table__table) {
+  container: lista / inline-size;
 }
 
-.data-table__scroll {
-  overflow-x: auto;
+.data-table__col-check {
+  width: 36px;
+}
+
+.data-table__col-category {
+  width: 21%;
+}
+
+.data-table__col-origin {
+  width: 15%;
+}
+
+.data-table__col-amount {
+  width: 24%;
+}
+
+/* Con el panel de detalle abierto manda el monto: primero sobra el cambio en
+   soles y, en una ventana chica, el origen. Los dos están en el panel. */
+@container lista (max-width: 860px) {
+  .data-table__amount-sub {
+    display: none;
+  }
+}
+
+@container lista (max-width: 580px) {
+  .data-table__origin {
+    display: none;
+  }
+
+  /* Sin esa celda, el monto cae en la columna del origen. */
+  .data-table__col-category {
+    width: 128px;
+  }
+
+  .data-table__col-origin {
+    width: 116px;
+  }
+
+  .data-table__col-amount {
+    width: 1px;
+  }
 }
 
 .data-table__table {
   width: 100%;
-  min-width: 640px;
-  border-collapse: collapse;
-  font-size: var(--font-size-body);
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
 }
 
 .data-table__table thead th {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 3;
+  height: 28px;
+  padding: 0 var(--spacing-md);
   background: var(--color-surface);
-  text-align: left;
-  padding: var(--spacing-md) var(--spacing-lg);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--color-secondary-ink);
   border-bottom: 1px solid var(--color-border);
-  box-shadow: 0 1px 0 var(--color-border);
+  text-align: left;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-button);
+  color: var(--color-secondary-ink);
 }
 
 .data-table__table thead th.data-table__amount-header {
   text-align: right;
 }
 
+.data-table__table th:last-child,
+.data-table__table td:last-child {
+  padding-right: var(--spacing-xl);
+}
+
 .data-table__table tbody td {
-  padding: var(--spacing-md) var(--spacing-lg);
-  border-bottom: 1px solid var(--color-border);
-  color: var(--color-primary-ink);
-  vertical-align: middle;
-}
-
-.data-table__table tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.data-table__table tbody tr:hover {
-  background: var(--color-background);
-}
-
-tr.data-table__clickable {
-  cursor: pointer;
-}
-
-tr.data-table__clickable:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: -2px;
-}
-
-.data-table__date {
-  color: var(--color-secondary-ink);
-  font-size: var(--font-size-caption);
+  height: 30px;
+  padding: 0 var(--spacing-md);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.data-table__merchant {
-  font-weight: var(--font-weight-body-strong);
+tr.data-table__clickable {
+  outline: none;
+}
+
+tr.data-table__clickable:hover {
+  background: var(--color-hover);
+}
+
+.data-table__check-cell {
+  text-align: center;
+  text-overflow: clip !important;
+}
+
+.data-table__checkbox {
+  width: 13px;
+  height: 13px;
+  accent-color: var(--color-accent-fill);
+  vertical-align: middle;
+}
+
+/* Las casillas aparecen al pasar por la fila o cuando ya se eligió algo. */
+.data-table__table tbody .data-table__checkbox {
+  opacity: 0;
+}
+
+.data-table__picking tbody .data-table__checkbox,
+.data-table__table tbody tr:hover .data-table__checkbox,
+.data-table__table tbody tr:focus-within .data-table__checkbox,
+.data-table__table tbody tr:focus .data-table__checkbox {
+  opacity: 1;
+}
+
+.data-table__merchant-text {
+  font-weight: var(--font-weight-button);
 }
 
 .data-table__amount {
   text-align: right;
-  font-weight: var(--font-weight-body-strong);
-  white-space: nowrap;
 }
 
 .data-table__amount-sub {
-  display: block;
+  margin-right: var(--spacing-sm);
   font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-body);
   color: var(--color-muted-ink);
-  white-space: nowrap;
-}
-
-tr.data-table__muted .data-table__merchant,
-tr.data-table__muted .data-table__date {
-  color: var(--color-muted-ink);
-}
-
-tr.data-table__muted .data-table__amount {
-  color: var(--color-muted-ink);
-  text-decoration: line-through;
-}
-
-.data-table__muted-tag {
-  display: inline-block;
-  margin-left: var(--spacing-sm);
-  padding: 1px 8px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
-  font-size: 11px;
-  font-weight: var(--font-weight-body);
-  color: var(--color-secondary-ink);
-  white-space: nowrap;
-  vertical-align: middle;
 }
 
 .data-table__income {
   color: var(--color-success-text);
+  font-weight: var(--font-weight-button);
 }
 
-.data-table__expense {
-  color: var(--color-critical-text);
+tr.data-table__muted .data-table__merchant-text,
+tr.data-table__muted .badge__text,
+tr.data-table__muted .data-table__amount {
+  color: var(--color-muted-ink);
 }
 
-.data-table__empty-cell {
-  color: var(--color-secondary-ink);
+tr.data-table__muted .data-table__amount-value {
+  text-decoration: line-through;
 }
 
-.data-table__empty-row td {
-  text-align: center;
-  color: var(--color-secondary-ink);
-  padding: var(--spacing-xl);
-}
-
-@media (max-width: 768px) {
-  .data-table__frame {
-    border: none;
-    border-radius: 0;
-    background: transparent;
-    overflow: visible;
-  }
-
-  .data-table__scroll {
-    overflow-x: visible;
-  }
-
-  .data-table__table {
-    min-width: 0;
-  }
-
-  .data-table__table thead {
-    display: none;
-  }
-
-  .data-table__table,
-  .data-table__table tbody,
-  .data-table__table tbody td {
-    display: block;
-  }
-
-  .data-table__table tbody tr {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    column-gap: var(--spacing-md);
-    row-gap: var(--spacing-xs);
-    align-items: center;
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    padding: var(--spacing-md) var(--spacing-lg);
-    margin-bottom: var(--spacing-sm);
-  }
-
-  .data-table__table tbody tr:hover {
-    background: var(--color-surface);
-  }
-
-  .data-table__table tbody td {
-    padding: 0;
-    border: none;
-  }
-
-  
-  .data-table__table tbody td:nth-child(2) {
-    grid-column: 1;
-    grid-row: 1;
-    font-weight: var(--font-weight-body-strong);
-  }
-  .data-table__table tbody td:nth-child(5) {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-  }
-  .data-table__table tbody td:nth-child(1) {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-  .data-table__table tbody td:nth-child(3) {
-    grid-column: 1;
-    grid-row: 3;
-  }
-  .data-table__table tbody td:nth-child(4) {
-    grid-column: 2;
-    grid-row: 3;
-    justify-self: end;
-  }
-
-  
-  .data-table__empty-cell {
-    display: none;
-  }
-
-  
-  .data-table__empty-row {
-    display: block;
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-  .data-table__empty-row td {
-    display: block;
-    padding: var(--spacing-xl);
-  }
-}
-
-.data-table__tag-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
+.data-table__muted-tag {
+  margin-left: var(--spacing-md);
+  font-size: var(--font-size-caption);
+  color: var(--color-muted-ink);
 }
 
 .data-table__tag-chip {
-  font-size: 0.75rem;
-  line-height: 1.2;
-  padding: 1px 8px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border);
-  color: var(--color-secondary-ink);
-  background: transparent;
-  font-weight: normal;
+  margin-left: var(--spacing-md);
+  font-size: var(--font-size-caption);
+  color: var(--color-accent);
 }
 
 .data-table__tag-chip::before {
   content: "#";
-  opacity: 0.6;
-  margin-right: 1px;
+}
+
+.data-table__empty-cell {
+  color: var(--color-muted-ink);
+}
+
+.data-table__empty-row td {
+  height: 160px;
+  text-align: center;
+  color: var(--color-secondary-ink);
 }
 
 .data-table__provider {
   display: inline-flex;
   align-items: center;
-  gap: var(--spacing-xs);
-  color: var(--color-muted-ink);
-  font-size: var(--font-size-caption);
-  white-space: nowrap;
+  gap: 7px;
+  color: var(--color-secondary-ink);
 }
 
 .data-table__provider-dot {
@@ -255,133 +186,61 @@ tr.data-table__muted .data-table__amount {
   flex: none;
 }
 
-.data-table__check-cell {
-  width: 40px;
-  padding-right: 0 !important;
-}
-
-.data-table__checkbox {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--color-accent);
-  cursor: pointer;
-  vertical-align: middle;
-}
-
-.data-table__table tbody tr.data-table__selected {
-  background: color-mix(in srgb, var(--color-accent) 7%, var(--color-surface));
-}
-
 .data-table__cat-button {
   appearance: none;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  font: inherit;
-  cursor: pointer;
-  border-radius: var(--radius-pill);
   display: inline-flex;
+  max-width: 100%;
+  margin-left: -6px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
 }
 
 .data-table__cat-button:hover {
-  filter: brightness(0.95);
+  background: var(--color-pressed);
 }
 
-.data-table__cat-button:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-.data-table__table tbody tr.data-table__group-row {
-  background: var(--color-background);
-}
-
-.data-table__table tbody tr.data-table__group-row:hover {
-  background: var(--color-background);
-}
-
+/* Cada día, pegado bajo el encabezado mientras se recorren sus movimientos. */
 .data-table__group-row th {
-  text-align: left;
-  padding: var(--spacing-sm) var(--spacing-lg);
+  position: sticky;
+  top: 28px;
+  z-index: 2;
+  height: 26px;
+  padding: 0 var(--spacing-md);
+  background: var(--color-background);
   border-bottom: 1px solid var(--color-border);
-  font-weight: var(--font-weight-body-strong);
-}
-
-.data-table__group-inner {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-}
-
-.data-table__group-label {
+  text-align: left;
   font-size: var(--font-size-caption);
-  color: var(--color-primary-ink);
-  font-weight: var(--font-weight-body-strong);
+  font-weight: 600;
 }
 
-.data-table__group-summary {
-  margin-left: auto;
-  font-size: var(--font-size-caption);
-  color: var(--color-secondary-ink);
+.data-table__group-row th:first-child {
+  text-align: center;
+}
+
+.data-table__group-row th:last-child {
+  text-align: right;
   font-weight: var(--font-weight-body);
-  white-space: nowrap;
+  color: var(--color-secondary-ink);
 }
 
-@media (max-width: 768px) {
-  .data-table__table tbody tr.data-table__group-row {
-    display: block;
-    background: transparent;
-    border: none;
-    padding: var(--spacing-sm) 0 0;
-    margin-bottom: var(--spacing-xs);
-  }
-
-  .data-table__table tbody tr.data-table__group-row:hover {
-    background: transparent;
-  }
-
-  .data-table__group-row th {
-    display: block;
-    padding: 0;
-    border: none;
-  }
-
-  
-  .data-table__selectable tbody tr:not(.data-table__group-row):not(.data-table__empty-row) {
-    grid-template-columns: auto 1fr auto;
-  }
-  .data-table__selectable tbody td:nth-child(1) {
-    grid-column: 1;
-    grid-row: 1 / span 3;
-    align-self: start;
-  }
-  .data-table__selectable tbody td:nth-child(2) {
-    grid-column: 2 / -1;
-    grid-row: 2;
-  }
-  .data-table__selectable tbody td:nth-child(3) {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .data-table__selectable tbody td:nth-child(6) {
-    grid-column: 3;
-    grid-row: 1;
-    justify-self: end;
-  }
-  .data-table__selectable tbody td:nth-child(4) {
-    grid-column: 2;
-    grid-row: 3;
-  }
-  .data-table__selectable tbody td:nth-child(5) {
-    grid-column: 3;
-    grid-row: 3;
-    justify-self: end;
-  }
+/* Elegida con la casilla, y abierta en el panel de detalle. */
+.data-table__table tbody tr.data-table__selected {
+  background: var(--color-tint);
 }
 
-.data-table__grouped .data-table__date-header,
-.data-table__grouped tbody td.data-table__date {
-  display: none;
+.data-table__table tbody tr.data-table__open,
+.data-table__table tbody tr.data-table__open:hover {
+  background: color-mix(in srgb, var(--color-accent) 17%, var(--color-surface));
+}
+
+tr.data-table__clickable:focus-visible td {
+  box-shadow: inset 0 1px 0 var(--color-accent), inset 0 -1px 0 var(--color-accent);
+}
+
+tr.data-table__clickable:focus-visible td:first-child {
+  box-shadow: inset 2px 0 0 var(--color-accent), inset 0 1px 0 var(--color-accent), inset 0 -1px 0 var(--color-accent);
 }

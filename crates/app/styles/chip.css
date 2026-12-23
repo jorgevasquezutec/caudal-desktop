@@ -1,36 +1,23 @@
 .chip__chip {
   appearance: none;
-  font-family: var(--font-family);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
-  padding: var(--spacing-sm) var(--spacing-md);
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-body);
-  color: var(--color-primary-ink);
-  background: var(--color-surface);
-  cursor: pointer;
   display: inline-flex;
   align-items: center;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  height: 24px;
+  padding: 0 var(--spacing-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-raised);
+  color: var(--color-primary-ink);
+  font-size: var(--font-size-caption);
 }
 
 .chip__chip:hover:not(.chip__active) {
   border-color: var(--color-baseline);
 }
 
-.chip__chip:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-.chip__clear {
-  margin-left: var(--spacing-xs);
-  opacity: 0.85;
-}
-
+/* Se tiñe con su color en vez de llenarse: el nombre se lee igual sobre los ocho. */
 .chip__active {
-  color: var(--color-accent-text);
-  font-weight: var(--font-weight-button);
-  border-color: var(--color-accent);
-  background: var(--color-accent);
+  border-color: var(--chip, var(--color-accent));
+  background: color-mix(in srgb, var(--chip, var(--color-accent)) 16%, var(--color-raised));
+  font-weight: 600;
 }

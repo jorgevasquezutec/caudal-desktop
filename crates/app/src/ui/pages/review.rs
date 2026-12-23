@@ -1,11 +1,11 @@
 //! Por revisar: lo que llegó solo y falta confirmar. Todo cuenta en los totales,
 //! revisado o no; aquí se corrige la categoría o se le da el visto bueno.
 
-use super::movements::{apply_bulk, MovementsTabs};
+use super::movements::apply_bulk;
 use super::rules::plural;
-use crate::ui::kit::{cx, provider_color, Button, Variant};
+use crate::ui::kit::{cx, Button, Empty, Screen, Variant};
 use crate::ui::pickers::{offer_rule, CategoryChips, RuleOffer, RuleOfferBar, TagPicker};
-use crate::ui::state::{use_app, App, Route};
+use crate::ui::state::{use_app, App};
 use caudal_core::dates::{lima_date, lima_time, short_date};
 use caudal_core::models::{Category, ExclusionReason, Movement, MovementKind, MovementSource};
 use caudal_core::money::{format_money, Cents, Currency};
@@ -107,24 +107,27 @@ pub fn Review() -> Element {
         );
     };
     rsx! {
-        div { class: "review__page",
-            div { class: "review__page-head", h1 { "Movimientos" } }
-            MovementsTabs { active: Route::Review }
+        Screen {
+            title: "Por revisar",
+            actions: rsx! {
+                if total > 0 {
+                    Button { variant: Variant::Secondary, onclick: mark_all, "Marcar todo como revisado" }
+                }
+            },
+            footer: rsx! {
+                if offer.read().is_some() {
+                    div { class: "movements__offer-dock", RuleOfferBar { offer } }
+                }
+            },
             CardPayments {}
             if !repeated.is_empty() {
                 Repeated { pairs: repeated.clone() }
             }
             if total == 0 && repeated.is_empty() {
-                div { class: "review__empty",
-                    h2 { "Todo revisado" }
-                    p { "Los movimientos nuevos de tus correos aparecerán acá para que los confirmes." }
-                }
+                Empty { title: "Todo revisado", text: "Los movimientos nuevos de tus correos aparecerán acá para que los confirmes." }
             } else if total > 0 {
-                div { class: "review__list-head",
-                    p { class: "review__hint",
-                        "Elige la categoría correcta o toca «Listo» si está bien. Todo cuenta en tus totales, lo hayas revisado o no."
-                    }
-                    Button { variant: Variant::Secondary, onclick: mark_all, "Marcar todo como revisado" }
+                p { class: "screen__lead",
+                    "Elige la categoría correcta o toca «Listo» si está bien. Todo cuenta en tus totales, lo hayas revisado o no."
                 }
                 ul { class: "review__list",
                     for (items, suggested, owed) in groups {
@@ -136,9 +139,6 @@ pub fn Review() -> Element {
                         Button { variant: Variant::Secondary, onclick: move |_| shown += PAGE, "Cargar más" }
                     }
                 }
-            }
-            if offer.read().is_some() {
-                div { class: "review__offer-dock", RuleOfferBar { offer } }
             }
         }
     }
@@ -187,9 +187,8 @@ fn CardPayments() -> Element {
             }
             div { class: "review__notice-actions",
                 Button { onclick: exclude, {if count == 1 { "Sacarlo de los totales" } else { "Sacarlos de los totales" }} }
-                button {
-                    r#type: "button",
-                    class: "review__link-button",
+                Button {
+                    variant: Variant::Link,
                     onclick: move |_| {
                         app.write(|db| db.set_setting(CARDS_DISMISSED, &true));
                     },
@@ -239,16 +238,15 @@ fn Repeated(pairs: Vec<Pair>) -> Element {
                     li { key: "{p.from_bank.id}", class: "review__pair",
                         span { "{named(&p.noted)} y {named(&p.from_bank)}, por {format_money(p.noted.currency, p.noted.amount)}" }
                         span { class: "review__notice-actions",
-                            button {
-                                r#type: "button",
-                                class: "review__link-button",
+                            Button {
+                                variant: Variant::Link,
                                 onclick: {
                                     let p = p.clone();
                                     move |_| join(&p)
                                 },
                                 "Es el mismo"
                             }
-                            button { r#type: "button", class: "review__link-button", onclick: move |_| keep(&p), "Son distintos" }
+                            Button { variant: Variant::Link, onclick: move |_| keep(&p), "Son distintos" }
                         }
                     }
                 }
@@ -386,16 +384,15 @@ fn Group(
                         span { class: "review__group-count", " · {count} movimientos" }
                     }
                 }
-                span { class: cx(&[("review__amount", true), ("review__struck", lead.excluded)]),
+                span { class: cx(&[("review__amount", true), ("review__income", lead.kind == MovementKind::Income), ("review__struck", lead.excluded)]),
                     "{sign}{format_money(lead.currency, total)}"
                 }
             }
             div { class: "review__meta",
                 if count > 1 {
-                    button {
-                        r#type: "button",
-                        class: "review__link-button",
-                        aria_expanded: open(),
+                    Button {
+                        variant: Variant::Link,
+                        expanded: open(),
                         onclick: move |_| open.toggle(),
                         if open() { "Ocultar movimientos" } else { "Ver movimientos" }
                     }
@@ -403,11 +400,7 @@ fn Group(
                     span { class: "review__time", "{when(&lead)}" }
                 }
                 Dot {}
-                span {
-                    class: "review__origin",
-                    style: lead.provider.as_deref().map(|p| format!("color:{}", provider_color(p))),
-                    "{origin}"
-                }
+                span { "{origin}" }
                 if let Some(c) = &suggested {
                     Dot {}
                     span { "Categoría sugerida: {c.name}" }
@@ -419,7 +412,7 @@ fn Group(
                     Dot {}
                     span { "{label}" }
                     if lead.excluded_reason.is_some() {
-                        button { r#type: "button", class: "review__link-button", onclick: count_it, "Contabilizar" }
+                        Button { variant: Variant::Link, onclick: count_it, "Contabilizar" }
                     }
                 }
             }
@@ -440,9 +433,8 @@ fn Group(
                 }
                 div { class: "review__row-actions",
                     if let Some(r) = owed {
-                        button {
-                            r#type: "button",
-                            class: "review__dont-count",
+                        Button {
+                            variant: Variant::Link,
                             title: "Lo vincula como cobro: baja lo que te deben",
                             onclick: {
                                 let (r, m) = (r.clone(), lead.clone());
@@ -452,15 +444,14 @@ fn Group(
                         }
                     }
                     if !lead.excluded {
-                        button {
-                            r#type: "button",
-                            class: "review__dont-count",
+                        Button {
+                            variant: Variant::Link,
                             title: "Sigue en tus movimientos, pero no suma en totales ni reportes",
                             onclick: dont_count,
                             "No contar"
                         }
                     }
-                    button { r#type: "button", class: "review__done", onclick: confirm, "{done}" }
+                    Button { variant: Variant::Secondary, onclick: confirm, "{done}" }
                 }
             }
         }

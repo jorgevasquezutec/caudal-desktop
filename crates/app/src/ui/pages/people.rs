@@ -2,8 +2,7 @@
 //! mismo nombre de muchas formas; aquí se ven juntas, y se corrige si se juntó mal.
 
 use super::movements::filters::{presets, RangePicker};
-use super::movements::MovementsTabs;
-use crate::ui::kit::{cx, Card, Choice, ChoiceList, Popover, SearchField};
+use crate::ui::kit::{cx, Button, Card, Choice, ChoiceList, Popover, Screen, SearchField, Variant};
 use crate::ui::state::{use_app, MovementsQuery, Range, Route};
 use caudal_core::dates::{day_month, short_date};
 use caudal_core::models::MovementKind;
@@ -65,24 +64,15 @@ pub fn People() -> Element {
     let report = app.read(|db| people::report(db, from, to))?;
     let sentence = headline(range(), today, &report);
     rsx! {
-        div { class: "movements__page",
-            div { class: "movements__page-head", h1 { "Movimientos" } }
-            MovementsTabs { active: Route::People }
-            p { class: "personas__lead",
-                "A quién le envías dinero y quién te lo envía. Si un banco escribe el mismo nombre distinto, lo juntamos en una sola persona."
-            }
-            div { class: "personas__controls",
-                RangePicker { range: range(), onchange: move |r| range.set(r) }
-                div { class: "personas__search",
-                    SearchField { label: "Buscar por nombre", value: query(), oninput: move |v| query.set(v) }
-                }
-            }
-            div {
-                p { class: "personas__headline", "{sentence}" }
-                div { class: "personas__columns",
-                    Column { kind: MovementKind::Expense, rows: report.sent, range: range(), query: query(), today }
-                    Column { kind: MovementKind::Income, rows: report.received, range: range(), query: query(), today }
-                }
+        Screen {
+            title: "Personas",
+            lead: "A quién le envías dinero y quién te lo envía. Si un banco escribe el mismo nombre distinto, lo juntamos en una sola persona.",
+            tools: rsx! { RangePicker { range: range(), onchange: move |r| range.set(r) } },
+            actions: rsx! { SearchField { label: "Buscar por nombre", value: query(), oninput: move |v| query.set(v) } },
+            p { class: "personas__headline", "{sentence}" }
+            div { class: "personas__columns",
+                Column { kind: MovementKind::Expense, rows: report.sent, range: range(), query: query(), today }
+                Column { kind: MovementKind::Income, rows: report.received, range: range(), query: query(), today }
             }
         }
     }
@@ -126,8 +116,7 @@ fn Column(kind: MovementKind, rows: Vec<Person>, range: Range, query: String, to
         .collect();
     let count = rows.len();
     rsx! {
-        Card { class: "personas__section",
-            h2 { class: "personas__section-title", "{title}" }
+        Card { title,
             p { class: "personas__section-hint", "{hint}" }
             if rows.is_empty() {
                 p { class: "personas__empty", "{empty}" }
@@ -149,7 +138,7 @@ fn Column(kind: MovementKind, rows: Vec<Person>, range: Range, query: String, to
                 }
             }
             if needle.is_empty() && count > TOP {
-                button { r#type: "button", class: "personas__more", onclick: move |_| all.toggle(),
+                Button { variant: Variant::Link, onclick: move |_| all.toggle(),
                     if all() { "Ver solo los primeros {TOP}" } else { "Ver todos ({count})" }
                 }
             }
@@ -246,10 +235,9 @@ fn Item(
                 }
             }
             div { class: "personas__foot",
-                button {
-                    r#type: "button",
-                    class: "personas__link",
-                    aria_label: "Ver movimientos de {name}",
+                Button {
+                    variant: Variant::Link,
+                    label: "Ver movimientos de {name}",
                     onclick: move |_| {
                         app.go(Route::Movements(MovementsQuery {
                             range: Some(range),
@@ -258,7 +246,7 @@ fn Item(
                             ..Default::default()
                         }));
                     },
-                    "Ver movimientos →"
+                    "Ver movimientos"
                 }
             }
             if open() {
@@ -269,10 +257,9 @@ fn Item(
                                 li { key: "{a.key}", class: "personas__alias-row",
                                     span { class: "personas__alias-name", "{a.name}" }
                                     if a.key != p.key {
-                                        button {
-                                            r#type: "button",
-                                            class: "personas__action",
-                                            aria_label: "No es la misma persona: {a.name}",
+                                        Button {
+                                            variant: Variant::Link,
+                                            label: "No es la misma persona: {a.name}",
                                             onclick: {
                                                 let (person, done) = (p.key.clone(), format!("Separaste «{}» de {name}.", a.name));
                                                 move |_| link.call((LinkKind::Split, a.key.clone(), person.clone(), done.clone()))
@@ -300,11 +287,10 @@ fn Item(
                     }
                     if !peers.is_empty() {
                         div { class: "popover__anchor personas__detail-actions",
-                            button {
-                                r#type: "button",
-                                class: "personas__action",
-                                aria_haspopup: "dialog",
-                                aria_expanded: merging(),
+                            Button {
+                                variant: Variant::Link,
+                                
+                                expanded: merging(),
                                 onclick: move |_| merging.toggle(),
                                 "Juntar con…"
                             }

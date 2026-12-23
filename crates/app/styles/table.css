@@ -1,3 +1,4 @@
+/* Tablas de las pantallas de configuración y de los detalles por mes. */
 .table__frame {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -12,22 +13,17 @@
 .table__table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--font-size-body);
 }
 
 .table__table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--color-surface);
-  text-align: left;
-  padding: var(--spacing-md) var(--spacing-lg);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--color-secondary-ink);
+  height: 28px;
+  padding: 0 var(--spacing-lg);
+  background: var(--color-background);
   border-bottom: 1px solid var(--color-border);
-  box-shadow: 0 1px 0 var(--color-border);
+  text-align: left;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-button);
+  color: var(--color-secondary-ink);
   white-space: nowrap;
 }
 
@@ -38,9 +34,9 @@
 }
 
 .table__table tbody td {
-  padding: var(--spacing-md) var(--spacing-lg);
+  height: 32px;
+  padding: 3px var(--spacing-lg);
   border-bottom: 1px solid var(--color-border);
-  color: var(--color-primary-ink);
   vertical-align: middle;
 }
 
@@ -49,7 +45,7 @@
 }
 
 .table__table tbody tr:hover {
-  background: var(--color-background);
+  background: var(--color-hover);
 }
 
 .table__table tbody tr.table__muted td {
@@ -57,7 +53,7 @@
 }
 
 .table__empty-cell {
-  color: var(--color-secondary-ink);
+  color: var(--color-muted-ink);
 }
 
 .table__empty-row td {
@@ -66,68 +62,8 @@
   padding: var(--spacing-xl);
 }
 
-@media (max-width: 480px) {
-  .table__table,
-  .table__table tbody,
-  .table__table tr,
-  .table__table td {
-    display: block;
-    width: 100%;
-    box-sizing: border-box;
-  }
-
-  .table__table thead {
-    display: none;
-  }
-
-  .table__table tbody tr {
-    padding: var(--spacing-md) var(--spacing-lg);
-    border-bottom: 1px solid var(--color-border);
-  }
-
-  .table__table tbody tr:last-child {
-    border-bottom: none;
-  }
-
-  .table__table tbody td {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--spacing-md);
-    padding: var(--spacing-xs) 0;
-    border-bottom: none;
-    text-align: right;
-  }
-
-  .table__table tbody td::before {
-    content: attr(data-label);
-    flex: none;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--color-secondary-ink);
-    text-align: left;
-  }
-
-  .table__table tbody td:first-child {
-    justify-content: flex-start;
-    text-align: left;
-    font-weight: 600;
-    padding-top: 0;
-  }
-
-  .table__table tbody td:first-child::before {
-    content: none;
-  }
-
-  .table__table tbody td:not([data-label]) {
-    justify-content: flex-start;
-    flex-wrap: wrap;
-    padding-top: var(--spacing-sm);
-  }
-
-  .table__table tbody tr.table__empty-row td {
-    display: block;
-    text-align: center;
-  }
+/* Cuando la pantalla es la tabla, no lleva marco propio. */
+.screen__flush > .table__frame {
+  border-width: 1px 0;
+  border-radius: 0;
 }

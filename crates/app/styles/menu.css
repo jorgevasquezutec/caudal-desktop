@@ -1,0 +1,49 @@
+/* Menú contextual o de un botón. */
+.menu__list {
+  min-width: 212px;
+  padding: var(--spacing-xs);
+  display: flex;
+  flex-direction: column;
+}
+
+.menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-xl);
+  min-height: 24px;
+  padding: 3px var(--spacing-md);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-primary-ink);
+  font-size: var(--font-size-body);
+  text-align: left;
+}
+
+.menu__item:hover:not(:disabled),
+.menu__item:focus-visible {
+  background: var(--color-accent-fill);
+  color: var(--color-accent-text);
+  outline: none;
+}
+
+.menu__item:disabled {
+  color: var(--color-muted-ink);
+  opacity: 0.6;
+}
+
+.menu__keys {
+  color: var(--color-muted-ink);
+}
+
+.menu__item:hover:not(:disabled) .menu__keys,
+.menu__item:focus-visible .menu__keys {
+  color: inherit;
+}
+
+.menu__sep {
+  height: 1px;
+  margin: var(--spacing-xs) var(--spacing-md);
+  background: var(--color-border);
+}

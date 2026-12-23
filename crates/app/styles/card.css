@@ -4,3 +4,9 @@
   border-radius: var(--radius-lg);
   padding: var(--spacing-lg);
 }
+
+.card__title {
+  margin-bottom: var(--spacing-md);
+  font-size: var(--font-size-subtitle);
+  font-weight: var(--font-weight-subtitle);
+}

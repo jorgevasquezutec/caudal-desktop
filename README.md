@@ -47,6 +47,22 @@ cargo run --release -p caudal-app
 > Las pruebas de esta versión pasan en Ubuntu 22.04. La anterior, sin voz, también se probó en macOS y Debian 13. En Windows solo
 > se probaron, con Wine, la lógica, los agentes y el servidor MCP: nadie ha visto todavía la ventana.
 
+## Moverte por la app
+
+La barra lateral lleva a cada sección y el menú tiene lo mismo con atajos. En Windows y Linux, usa Control en vez de ⌘.
+
+| Atajo | Qué hace |
+|---|---|
+| ⌘N | Anota un movimiento, desde cualquier pantalla |
+| ⌘1 a ⌘9 | Va a una sección |
+| ⌘[ · ⌘] · ⌘T | Mes anterior, mes siguiente y este mes |
+| ⌘F | Busca en Movimientos |
+| ⌘E · ⇧⌘E | Exporta lo que ves a CSV o a PDF |
+| ⌥⌘S | Muestra u oculta la barra lateral |
+
+En Movimientos te mueves con las flechas, abres el detalle al costado con Intro y tienes más acciones con el botón derecho.
+**Atajos**, arriba a la derecha de la lista, muestra las demás teclas. El modo oscuro sigue al de tu sistema.
+
 ## Tu agente
 
 Instala uno y, si pide cuenta, inicia sesión en él desde tu terminal. Caudal lo encuentra solo; en **Ajustes** eliges cuál usar.
@@ -136,10 +152,11 @@ cargo test --workspace --exclude caudal-e2e   # lógica
 cargo test -p caudal-e2e                      # abre la app y la usa (macOS y Linux)
 cargo test -p caudal-net llavero_real -- --ignored   # guarda y borra un dato en tu llavero
 cargo clippy --workspace --all-targets
+cargo run -p caudal-e2e --example galeria -- capturas   # una captura de cada pantalla, con datos inventados
 CAUDAL_E2E_RELEASE=1 cargo run --release -p caudal-e2e --example muchos   # tiempos con 50 000 movimientos
 ```
 
-Salvo esa última, las pruebas no usan tu llavero. Ninguna sale a internet y todas trabajan en carpetas temporales. En Linux sin
+Salvo la del llavero, las pruebas no usan el tuyo. Ninguna sale a internet y todas trabajan en carpetas temporales. En Linux sin
 pantalla, corre las e2e con `dbus-run-session -- xvfb-run -a cargo test -p caudal-e2e`.
 
 ## Licencia

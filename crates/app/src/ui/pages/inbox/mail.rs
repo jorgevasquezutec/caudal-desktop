@@ -123,10 +123,9 @@ fn Connection(mailbox: Mailbox) -> Element {
                     }
                 }
             }
-            button {
-                r#type: "button",
-                class: "gmail__disconnect-btn",
-                aria_label: "Desconectar {m.email}",
+            Button {
+                variant: Variant::DangerLink,
+                label: "Desconectar {m.email}",
                 onclick: move |_| {
                     let mailbox = copy.clone();
                     app.ask(

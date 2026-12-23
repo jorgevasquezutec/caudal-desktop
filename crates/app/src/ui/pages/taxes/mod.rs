@@ -6,9 +6,9 @@ mod pay;
 mod receipts;
 
 use crate::opener;
-use crate::ui::kit::{Button, Card, Chip, Tabs, Variant};
+use crate::ui::kit::{Button, Card, Icon, Screen, Variant, YearPicker, EXTERNAL};
 use crate::ui::pages::deductions::UitForm;
-use crate::ui::state::{use_app, App, Route};
+use crate::ui::state::{use_app, App};
 use caudal_core::dates::{Period, MONTHS};
 use caudal_core::money::{format_money, Cents, Currency};
 use caudal_core::services::rhe::{self, Draft, DraftStatus};
@@ -56,26 +56,6 @@ fn visit(app: App, url: &str) {
     }
 }
 
-/// Las dos pantallas de Impuestos.
-#[component]
-pub fn TaxTabs(active: Route) -> Element {
-    let app = use_app();
-    let items = vec![(Route::Taxes, "Pagos a cuenta".to_owned()), (Route::Deductions, "Deducción 3 UIT".to_owned())];
-    rsx! { Tabs { label: "Impuestos", items, active, onselect: move |r| app.go(r) } }
-}
-
-/// Este año y los dos anteriores.
-#[component]
-pub fn YearChips(year: Signal<i32>, this_year: i32) -> Element {
-    rsx! {
-        div { class: "taxes__years", role: "group", aria_label: "Año",
-            for y in [this_year, this_year - 1, this_year - 2] {
-                Chip { key: "{y}", label: "{y}", active: year() == y, onclick: move |_| year.set(y) }
-            }
-        }
-    }
-}
-
 /// Lo que está abierto encima de la pantalla.
 #[derive(Clone, PartialEq)]
 enum Panel {
@@ -89,7 +69,7 @@ enum Panel {
 pub fn Taxes() -> Element {
     let app = use_app();
     let today = app.read(|db| Ok(db.today()))?;
-    let year = use_signal(|| today.year());
+    let mut year = use_signal(|| today.year());
     let mut panel = use_signal(|| None::<Panel>);
     let summary = app.read(|db| taxes::summary(db, year()))?;
     let receipts = app.read(|db| rhe::list(db, Some(year())))?;
@@ -99,20 +79,14 @@ pub fn Taxes() -> Element {
     let has_receipts = !receipts.is_empty();
     let onpay = move |m| panel.set(Some(Panel::Pay(m)));
     rsx! {
-        div { class: "taxes__page",
-            div { class: "taxes__page-head",
-                h1 { "Impuestos" }
-                div { class: "taxes__actions",
-                    Button { variant: Variant::Secondary, onclick: move |_| panel.set(Some(Panel::Import)), "Traer de SUNAT" }
-                    Button { onclick: move |_| panel.set(Some(Panel::New)), "+ Nuevo recibo" }
-                }
-            }
-            TaxTabs { active: Route::Taxes }
-            p { class: "taxes__lead",
-                "Tus pagos a cuenta de renta de 4ta categoría, calculados con los recibos por honorarios que emitiste. "
-                "Cada mes en que cobras más {minimum} pagas el 8 % de lo cobrado, menos lo que tus clientes ya te retuvieron."
-            }
-            YearChips { year, this_year: today.year() }
+        Screen {
+            title: "Pagos a cuenta",
+            lead: "Tus pagos a cuenta de renta de 4ta categoría, calculados con los recibos por honorarios que emitiste. Cada mes en que cobras más {minimum} pagas el 8 % de lo cobrado, menos lo que tus clientes ya te retuvieron.",
+            tools: rsx! { YearPicker { newest: today.year(), value: year(), onchange: move |y| year.set(y) } },
+            actions: rsx! {
+                Button { variant: Variant::Secondary, onclick: move |_| panel.set(Some(Panel::Import)), "Traer de SUNAT" }
+                Button { onclick: move |_| panel.set(Some(Panel::New)), "+ Nuevo recibo" }
+            },
             Card {
                 Overview { key: "{year}", summary: summary.clone(), today, has_receipts, onpay, onimport: move |_| panel.set(Some(Panel::Import)) }
             }
@@ -228,7 +202,7 @@ fn Overview(
                     }
                     if summary.has_schedule {
                         " Las fechas cuentan los días hábiles que fija SUNAT: un feriado nuevo puede correrlas. "
-                        button { r#type: "button", class: "taxes__link-button taxes__external", onclick: move |_| visit(app, SCHEDULE), "Cronogramas de SUNAT" }
+                        Button { variant: Variant::Link, onclick: move |_| visit(app, SCHEDULE), "Cronogramas de SUNAT" }
                     }
                 }
             }
@@ -254,7 +228,7 @@ fn Overdue(month: MonthTax, today: NaiveDate, onpay: EventHandler<MonthTax>) -> 
             p { class: "taxes__overdue-text",
                 "{name}{year} figura sin pagar: {pen(m.due_pen)}, venció el {due}. Si ya lo pagaste, márcalo; si no, SUNAT suma intereses por cada día de atraso."
             }
-            button { r#type: "button", class: "taxes__link-button", aria_label: label, onclick: move |_| onpay.call(month.clone()), "Ya lo pagué" }
+            Button { variant: Variant::Link, label: label, onclick: move |_| onpay.call(month.clone()), "Ya lo pagué" }
         }
     }
 }
@@ -286,7 +260,7 @@ fn Headline(month: MonthTax, summary: TaxSummary, today: NaiveDate, onpay: Event
                         span { class: "taxes__due-date", " · {verb} el {date}" }
                     } else if has_ruc {
                         span { class: "taxes__due-date", " · "
-                            button { r#type: "button", class: "taxes__link-button taxes__external", onclick: move |_| visit(app, SCHEDULE),
+                            Button { variant: Variant::Link, onclick: move |_| visit(app, SCHEDULE),
                                 "consulta tu fecha en el cronograma de SUNAT"
                             }
                         }
@@ -313,15 +287,14 @@ fn Headline(month: MonthTax, summary: TaxSummary, today: NaiveDate, onpay: Event
         }
         if owed {
             div { class: "taxes__actions",
-                Button { onclick: move |_| visit(app, SOL), "Declarar y pagar en SOL ↗" }
+                Button { onclick: move |_| visit(app, SOL), "Declarar y pagar en SOL" Icon { d: EXTERNAL } }
                 Button { variant: Variant::Secondary, onclick: move |_| onpay.call(pay.clone()), "Ya lo pagué" }
-                button { r#type: "button", class: "taxes__link-button taxes__external", onclick: move |_| visit(app, HOW_TO_PAY), "Cómo se paga" }
+                Button { variant: Variant::Link, onclick: move |_| visit(app, HOW_TO_PAY), "Cómo se paga" }
             }
         } else if m.paid.as_ref().is_some_and(|p| p.source == PaymentSource::Manual) {
             div { class: "taxes__actions",
-                button {
-                    r#type: "button",
-                    class: "taxes__link-button",
+                Button {
+                    variant: Variant::Link,
                     onclick: move |_| { app.write(|db| taxes::unmark_paid(db, period)); },
                     "Deshacer: aún no lo pagué"
                 }
@@ -442,10 +415,10 @@ fn MonthRow(month: MonthTax, has_ruc: bool, today: NaiveDate, onpay: EventHandle
                         PaidNote { payment: p, due: m.due_pen, today }
                     }
                     if m.paid.as_ref().is_some_and(|p| p.source == PaymentSource::Manual) {
-                        button { r#type: "button", class: "taxes__link-button taxes__cell-action", aria_label: "Corregir el pago de {name}", onclick: move |_| onpay.call(edit.clone()), "Corregir" }
+                        Button { variant: Variant::Link, label: "Corregir el pago de {name}", onclick: move |_| onpay.call(edit.clone()), "Corregir" }
                     } else if late {
                         // Caudal no ve SOL: pregunta en vez de afirmar una deuda.
-                        button { r#type: "button", class: "taxes__link-button taxes__cell-action", aria_label: "¿Ya pagaste {name}?", onclick: move |_| onpay.call(ask.clone()), "¿Ya lo pagaste?" }
+                        Button { variant: Variant::Link, label: "¿Ya pagaste {name}?", onclick: move |_| onpay.call(ask.clone()), "¿Ya lo pagaste?" }
                     }
                 }
             }
@@ -454,7 +427,7 @@ fn MonthRow(month: MonthTax, has_ruc: bool, today: NaiveDate, onpay: EventHandle
                     (MonthStatus::Due, Some(d)) => rsx! { span { class: "taxes__amount", "{day_month(d, today)}" } },
                     (MonthStatus::Due, None) if !has_ruc => rsx! { span { class: "taxes__quiet", "Falta tu RUC" } },
                     (MonthStatus::Due, None) => rsx! {
-                        button { r#type: "button", class: "taxes__link-button taxes__external", onclick: move |_| visit(app, SCHEDULE), "Consulta SUNAT" }
+                        Button { variant: Variant::Link, onclick: move |_| visit(app, SCHEDULE), "Consulta SUNAT" }
                     },
                     _ => rsx! { span { class: "taxes__quiet", "—" } },
                 }

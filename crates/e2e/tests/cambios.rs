@@ -84,7 +84,7 @@ fn varios_cambios_se_confirman_juntos_y_se_puede_quitar_uno() {
     let db = app.db();
     assert_eq!((find(&db, "bus al centro").len(), receivables::list(&db).unwrap().len()), (1, 1));
     assert!(tags::list(&db).unwrap().iter().all(|t| t.tag.name != "Mudanza"));
-    app.go("movimientos").click("Por cobrar (1)").see("Luis Paz").go("asistente").click("Deshacer").see("Deshecho");
+    app.see("Por cobrar 1").go("por-cobrar").see("Luis Paz").go("asistente").click("Deshacer").see("Deshecho");
     assert_eq!((find(&db, "bus al centro").len(), receivables::list(&db).unwrap().len()), (0, 0));
 }
 

@@ -1,5 +1,5 @@
 use super::plural;
-use crate::ui::kit::{Button, Card, Choice, FilterSelect, TextField, Variant};
+use crate::ui::kit::{Button, Card, Choice, Cross, FilterSelect, TextField, Variant};
 use crate::ui::state::use_app;
 use caudal_core::dates::{lima_date, short_date};
 use caudal_core::models::ExclusionReason;
@@ -72,7 +72,7 @@ pub fn OwnNames() -> Element {
                                     aria_label: "Quitar {name}",
                                     onclick: move |_| { save(rest.clone()); },
                                     "{name}"
-                                    span { class: "chip__clear", aria_hidden: true, "✕" }
+                                    Cross {}
                                 }
                             }
                         }

@@ -155,6 +155,12 @@ impl App {
         }
     }
 
+    /// Espera a que una expresión de JavaScript sea verdadera.
+    pub fn wait(&mut self, what: &str, js: &str) -> &mut Self {
+        self.retry(what, &format!("return !!({js})"));
+        self
+    }
+
     /// Texto visible (el de la ventana de encima, si hay una abierta).
     pub fn text(&mut self) -> String {
         self.js("return e2e.text()").as_str().unwrap_or_default().to_owned()
@@ -204,6 +210,17 @@ impl App {
 
     pub fn value(&mut self, label: &str) -> String {
         self.js(&format!("return e2e.value({})", json!(label))).as_str().unwrap_or_default().to_owned()
+    }
+
+    /// Elige una entrada del menú de la app, por su id.
+    pub fn menu(&mut self, id: &str) -> &mut Self {
+        self.order(&json!({ "menu": id })).expect("menú");
+        self
+    }
+
+    pub fn resize(&mut self, width: u32, height: u32) -> &mut Self {
+        self.order(&json!({ "size": [width, height] })).expect("tamaño");
+        self
     }
 
     /// Va a una sección del menú lateral.

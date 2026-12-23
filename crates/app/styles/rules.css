@@ -1,194 +1,92 @@
-.rules__page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xxl);
-}
-
-.rules__page-head h1 {
-  font-size: var(--font-size-title);
-  font-weight: var(--font-weight-title);
-  margin: 0 0 var(--spacing-sm);
-  color: var(--color-primary-ink);
-}
-
-.rules__lead {
-  font-size: var(--font-size-body);
-  color: var(--color-secondary-ink);
-  max-width: 640px;
-  margin: 0;
-  line-height: 1.5;
-}
-
-.rules__lead-link {
-  appearance: none;
-  background: none;
-  border: none;
-  padding: 0;
-  font-family: var(--font-family);
-  font-size: inherit;
-  font-weight: var(--font-weight-button);
-  color: var(--color-accent);
-  cursor: pointer;
-}
-
-.rules__lead-link:hover {
-  text-decoration: underline;
-}
-
 .rules__section {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-md);
+  gap: var(--spacing-sm);
+}
+
+.rules__section + .rules__section {
+  margin-top: var(--spacing-lg);
 }
 
 .rules__section-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-md);
-  flex-wrap: wrap;
+  gap: var(--spacing-lg);
 }
 
 .rules__section-head h2 {
-  font-size: var(--font-size-subtitle);
-  font-weight: var(--font-weight-subtitle);
-  margin: 0;
-  color: var(--color-primary-ink);
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-title);
 }
 
 .rules__section-head-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-  flex-wrap: wrap;
-}
-
-.rules__toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-  flex-wrap: wrap;
-}
-
-.rules__chip-row {
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
-  flex-wrap: wrap;
 }
 
-.rules__results-count {
+.rules__results-count,
+.rules__help-note {
   font-size: var(--font-size-caption);
   color: var(--color-secondary-ink);
-  margin: 0;
 }
 
 .rules__show-more-row {
   display: flex;
   justify-content: center;
+  padding: var(--spacing-sm);
 }
 
-.rules__help-note {
-  font-size: var(--font-size-caption);
-  color: var(--color-muted-ink);
-  margin: 0;
-}
-
+/* Las acciones de cada fila esperan calladas a que se la mire. */
 .rules__row-actions {
   display: flex;
   align-items: center;
-  gap: var(--spacing-md);
+  gap: var(--spacing-lg);
 }
 
-.rules__action-link {
-  appearance: none;
-  background: none;
-  border: none;
-  font-family: var(--font-family);
+.rules__row-actions .button__link {
+  color: var(--color-secondary-ink);
+  font-weight: 400;
+}
+
+.rules__row-actions .button__link:hover {
   color: var(--color-accent);
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-button);
-  cursor: pointer;
-  padding: 0;
-  white-space: nowrap;
 }
 
-.rules__action-link:hover:not(:disabled) {
-  text-decoration: underline;
-}
-
-.rules__action-link:disabled {
-  opacity: 0.5;
-  cursor: default;
+.rules__row-actions .button__link-danger:hover {
+  color: var(--color-critical-text);
 }
 
 .rules__rule-targets {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--spacing-xs);
+  gap: var(--spacing-sm);
 }
 
 .rules__rule-tag {
-  font-size: var(--font-size-caption, 0.8125rem);
-  padding: 1px 8px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border);
+  font-size: var(--font-size-caption);
   color: var(--color-secondary-ink);
 }
 
 .rules__rule-tag::before {
   content: "#";
-  opacity: 0.6;
-  margin-right: 1px;
 }
 
 .rules__row-link {
-  appearance: none;
-  background: none;
-  border: none;
   padding: 0;
-  font-family: inherit;
-  font-size: inherit;
+  border: none;
+  background: none;
   color: inherit;
+  font-size: inherit;
   text-align: left;
-  cursor: pointer;
 }
 
-.rules__row-link:hover strong {
-  text-decoration: underline;
+.rules__row-link strong {
+  font-weight: var(--font-weight-button);
 }
 
-.rules__row-link:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm);
-}
-
-.rules__quiet-link,
-.rules__quiet-delete {
-  appearance: none;
-  background: none;
-  border: none;
-  font-family: var(--font-family);
-  font-size: var(--font-size-caption);
-  color: var(--color-muted-ink);
-  cursor: pointer;
-  padding: 0;
-  white-space: nowrap;
-}
-
-.rules__quiet-link:hover:not(:disabled) {
-  color: var(--color-primary-ink);
-  text-decoration: underline;
-}
-
-.rules__quiet-link:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.rules__quiet-delete:hover {
-  color: var(--color-critical-text);
-  text-decoration: underline;
+.rules__row-link:hover {
+  color: var(--color-accent);
 }

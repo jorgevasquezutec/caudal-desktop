@@ -4,9 +4,8 @@
 mod form;
 mod payment;
 
-use super::movements::MovementsTabs;
-use crate::ui::kit::{cx, Button, DateField, ProgressBar, Variant};
-use crate::ui::state::{use_app, Route};
+use crate::ui::kit::{cx, Button, DateField, Empty, ProgressBar, Screen, Variant};
+use crate::ui::state::use_app;
 use caudal_core::dates::{day_month, lima_date};
 use caudal_core::money::{format_money, Currency};
 use caudal_core::services::insights;
@@ -41,15 +40,10 @@ pub fn Receivables() -> Element {
         }
     };
     rsx! {
-        div { class: "movements__page",
-            div { class: "movements__page-head",
-                h1 { "Movimientos" }
-                Button { onclick: move |_| adding.set(true), "+ Nuevo por cobrar" }
-            }
-            MovementsTabs { active: Route::Receivables }
-            p { class: "por-cobrar__lead",
-                "Lo que te deben y todavía no entró. No cuenta como ingreso hasta que registres el cobro: recién ahí suma a tus totales y a tus apartados."
-            }
+        Screen {
+            title: "Por cobrar",
+            lead: "Lo que te deben y todavía no entró. No cuenta como ingreso hasta que registres el cobro: recién ahí suma a tus totales y a tus apartados.",
+            actions: rsx! { Button { onclick: move |_| adding.set(true), "+ Nuevo por cobrar" } },
             if !owed.is_empty() {
                 div { class: "por-cobrar__owed",
                     for (currency, value) in owed {
@@ -61,14 +55,14 @@ pub fn Receivables() -> Element {
                 }
             }
             if open.is_empty() {
-                p { class: "por-cobrar__status", "Nadie te debe nada por ahora." }
+                Empty { title: "Nadie te debe nada por ahora." }
             } else {
-                ul { class: "por-cobrar__list", {open.into_iter().map(item)} }
+                ul { class: "page__list", {open.into_iter().map(item)} }
             }
             if !done.is_empty() {
                 details { class: "por-cobrar__done",
                     summary { "Cobrados ({done.len()})" }
-                    ul { class: "por-cobrar__list", {done.into_iter().map(item)} }
+                    ul { class: "page__list", {done.into_iter().map(item)} }
                 }
             }
         }
@@ -132,11 +126,10 @@ fn Item(receivable: Receivable, onpay: EventHandler<Receivable>, onedit: EventHa
                         span { class: "por-cobrar__sr-only", " de {name}" }
                     }
                 }
-                button {
-                    r#type: "button",
-                    class: "por-cobrar__link",
-                    aria_expanded: expanded(),
-                    aria_label: "{toggle} de {name}",
+                Button {
+                    variant: Variant::Link,
+                    expanded: expanded(),
+                    label: "{toggle} de {name}",
                     onclick: move |_| expanded.toggle(),
                     "{toggle}"
                 }
@@ -188,10 +181,9 @@ fn Detail(receivable: Receivable, today: NaiveDate, onedit: EventHandler<Receiva
                                     if let Some(bank) = &p.provider {
                                         span { "{bank}" }
                                     }
-                                    button {
-                                        r#type: "button",
-                                        class: "por-cobrar__link",
-                                        aria_label: "Desvincular cobro de {amount}",
+                                    Button {
+                                        variant: Variant::Link,
+                                        label: "Desvincular cobro de {amount}",
                                         onclick: move |_| {
                                             if app.write(|db| receivables::unlink_payment(db, &id, &p.id)).is_none() {
                                                 return;
@@ -210,11 +202,10 @@ fn Detail(receivable: Receivable, today: NaiveDate, onedit: EventHandler<Receiva
                 }
             }
             div { class: "por-cobrar__actions",
-                button { r#type: "button", class: "por-cobrar__link", onclick: move |_| onedit.call(edited.clone()), "Editar" }
+                Button { variant: Variant::Link, onclick: move |_| onedit.call(edited.clone()), "Editar" }
                 if r.status == Status::Open {
-                    button {
-                        r#type: "button",
-                        class: "por-cobrar__link",
+                    Button {
+                        variant: Variant::Link,
                         onclick: move |_| {
                             let id = closed.clone();
                             app.ask(
@@ -228,16 +219,14 @@ fn Detail(receivable: Receivable, today: NaiveDate, onedit: EventHandler<Receiva
                     }
                 }
                 if r.status == Status::Closed {
-                    button {
-                        r#type: "button",
-                        class: "por-cobrar__link",
+                    Button {
+                        variant: Variant::Link,
                         onclick: move |_| { app.write(|db| receivables::set_closed(db, &reopened, false)); },
                         "Reabrir"
                     }
                 }
-                button {
-                    r#type: "button",
-                    class: "por-cobrar__danger-link",
+                Button {
+                    variant: Variant::DangerLink,
                     onclick: move |_| {
                         let id = removed.clone();
                         app.ask(
@@ -290,11 +279,10 @@ fn InstallmentRow(
                     }
                     if can_change {
                         " · "
-                        button {
-                            r#type: "button",
-                            class: "por-cobrar__link",
-                            aria_label: "Cambiar fecha prometida de la cuota {i.position}",
-                            aria_expanded: asking(),
+                        Button {
+                            variant: Variant::Link,
+                            label: "Cambiar fecha prometida de la cuota {i.position}",
+                            expanded: asking(),
                             onclick: move |_| {
                                 date.set(Some(i.effective_on));
                                 asking.toggle();

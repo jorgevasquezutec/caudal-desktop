@@ -1,10 +1,20 @@
+/* Punto de color y nombre: el color ayuda a encontrarla sin gritar en cada fila. */
 .badge__badge {
   display: inline-flex;
-  align-self: flex-start;
-  border: 1px solid;
-  border-radius: var(--radius-sm);
-  padding: 2px var(--spacing-sm);
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-button);
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
   white-space: nowrap;
+}
+
+.badge__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.badge__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

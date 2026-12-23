@@ -1,85 +1,81 @@
+/* Sin filtrar es solo una palabra; con un valor elegido se nota. */
 .filter-select__trigger {
   appearance: none;
   display: inline-flex;
   align-items: center;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-sm) var(--spacing-md);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  font-family: var(--font-family);
-  font-size: var(--font-size-body);
+  gap: 5px;
+  height: 24px;
+  max-width: 220px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-secondary-ink);
+  font-size: var(--font-size-caption);
+}
+
+.filter-select__trigger:hover,
+.filter-select__trigger[aria-expanded="true"] {
+  background: var(--color-hover);
   color: var(--color-primary-ink);
-  cursor: pointer;
-  max-width: 100%;
-  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-.filter-select__trigger:hover {
-  border-color: var(--color-baseline);
-}
-
-.filter-select__trigger:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-.filter-select__trigger-active {
-  border-color: var(--color-accent);
-  background: color-mix(in srgb, var(--color-accent) 8%, var(--color-surface));
+.filter-select__trigger-active,
+.filter-select__trigger-active:hover {
+  background: var(--color-tint);
+  border-color: color-mix(in srgb, var(--color-accent) 35%, var(--color-border));
+  color: var(--color-primary-ink);
 }
 
 .filter-select__trigger-label {
-  color: var(--color-secondary-ink);
+  flex: none;
 }
 
 .filter-select__trigger-value {
   display: inline-flex;
   align-items: center;
-  gap: var(--spacing-xs);
-  font-weight: var(--font-weight-body-strong);
+  gap: 5px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
+  font-weight: 600;
 }
 
 .filter-select__chevron {
-  width: 12px;
-  height: 12px;
+  width: 9px;
+  height: 9px;
   flex: none;
-  color: var(--color-muted-ink);
+  opacity: 0.7;
 }
 
 .filter-select__panel {
   display: flex;
   flex-direction: column;
-  min-width: 240px;
+  min-width: 216px;
   max-width: 320px;
 }
 
 .filter-select__search {
-  margin: var(--spacing-sm);
-  padding: var(--spacing-sm) var(--spacing-md);
+  height: 26px;
+  margin: var(--spacing-xs) var(--spacing-xs) 0;
+  padding: 0 8px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
-  font-family: var(--font-family);
-  font-size: var(--font-size-body);
-  color: var(--color-primary-ink);
   background: var(--color-surface);
+  color: var(--color-primary-ink);
+  font-size: var(--font-size-body);
 }
 
 .filter-select__search:focus-visible {
   outline: none;
   border-color: var(--color-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 15%, transparent);
 }
 
 .filter-select__list {
   list-style: none;
-  margin: 0;
-  padding: var(--spacing-xs) 0;
-  max-height: 340px;
+  max-height: 320px;
+  padding: var(--spacing-xs);
   overflow-y: auto;
 }
 
@@ -87,31 +83,27 @@
   appearance: none;
   display: flex;
   align-items: center;
-  gap: var(--spacing-sm);
+  gap: 8px;
   width: 100%;
-  padding: var(--spacing-sm) var(--spacing-md);
-  min-height: 40px;
+  min-height: 24px;
+  padding: 3px 8px;
   border: none;
+  border-radius: var(--radius-sm);
   background: none;
-  text-align: left;
-  font-family: var(--font-family);
-  font-size: var(--font-size-body);
   color: var(--color-primary-ink);
-  cursor: pointer;
+  font-size: var(--font-size-body);
+  text-align: left;
 }
 
 .filter-select__option:hover,
 .filter-select__option:focus-visible {
-  background: var(--color-background);
+  background: var(--color-accent-fill);
+  color: var(--color-accent-text);
   outline: none;
 }
 
-.filter-select__option:focus-visible {
-  box-shadow: inset 2px 0 0 var(--color-accent);
-}
-
 .filter-select__option-active {
-  font-weight: var(--font-weight-body-strong);
+  font-weight: 600;
 }
 
 .filter-select__option-label {
@@ -120,10 +112,9 @@
 }
 
 .filter-select__check {
-  width: 16px;
-  height: 16px;
+  width: 13px;
+  height: 13px;
   flex: none;
-  color: var(--color-accent);
 }
 
 .filter-select__dot {
@@ -135,12 +126,19 @@
 
 .filter-select__sep {
   height: 1px;
-  margin: var(--spacing-xs) 0;
+  margin: var(--spacing-xs) 8px;
   background: var(--color-border);
 }
 
 .filter-select__empty {
-  padding: var(--spacing-sm) var(--spacing-md);
+  padding: var(--spacing-sm) 8px;
   font-size: var(--font-size-caption);
   color: var(--color-muted-ink);
+}
+
+.filter-select__dates {
+  display: grid;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md);
+  border-top: 1px solid var(--color-border);
 }

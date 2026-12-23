@@ -7,8 +7,8 @@ mod pace;
 mod pending;
 mod trends;
 
-use crate::ui::kit::{provider_color, Bar, BarChart, Card, MonthNav, StatCard, Tone, NEUTRAL};
-use crate::ui::pickers::{color_of, MonthSummary};
+use crate::ui::kit::{cx, provider_color, Bar, BarChart, Button, Card, PeriodNav, Screen, StatCard, Tone, Variant, NEUTRAL};
+use crate::ui::pickers::color_of;
 use crate::ui::state::{use_app, App, MovementsQuery, Range, Route};
 use caudal_core::dates::{Period, MONTHS};
 use caudal_core::models::{Category, MovementKind};
@@ -65,32 +65,22 @@ pub fn Dashboard() -> Element {
     let many = summary.currencies.len() > 1;
 
     rsx! {
-        div { class: "dashboard__page",
-            div { class: "dashboard__page-head",
-                h1 { "Resumen" }
-                match month {
-                    Some(period) => rsx! { MonthNav { period, current, onchange: move |p| viewed.set(Some(p)) } },
-                    None => rsx! {
-                        div { class: "movements__custom-range",
-                            span { class: "movements__custom-range-label", "Todos los meses" }
-                            button { r#type: "button", class: "movements__custom-range-back", onclick: move |_| viewed.set(Some(current)), "Este mes" }
-                        }
-                    },
+        Screen {
+            title: "Resumen",
+            tools: rsx! {
+                PeriodNav { month, current, onchange: move |p| viewed.set(Some(p)),
+                    span { class: "month-nav__label", {month.map_or("Todos los meses".to_owned(), Period::label)} }
                 }
-            }
-            if month.is_some() {
-                button { r#type: "button", class: "dashboard__clear-month", onclick: move |_| viewed.set(None), "Ver todos los meses" }
-            }
-            pending::Pending {}
-            if let Some((&currency, totals)) = primary {
-                section { class: "dashboard__month-summary", aria_labelledby: "resumen-mes",
-                    h2 { id: "resumen-mes", class: "dashboard__section-title",
-                        match month {
-                            Some(p) => format!("Tu {}", MONTHS[p.month as usize - 1]),
-                            None => "Todos los meses".to_owned(),
-                        }
-                    }
+            },
+            actions: rsx! {
+                if month.is_some() {
+                    Button { variant: Variant::Secondary, onclick: move |_| viewed.set(None), "Ver todos los meses" }
+                }
+            },
+            div { class: "dashboard__page",
+                if let Some((&currency, totals)) = primary {
                     MonthSummary {
+                        title: month.map_or("Todos los meses".to_owned(), |p| format!("Tu {}", MONTHS[p.month as usize - 1])),
                         currency,
                         income: totals.income.total,
                         expense: totals.expense.total,
@@ -99,67 +89,110 @@ pub fn Dashboard() -> Element {
                             allocations::AllocationsSummary { period, currency }
                         }
                     }
-                }
-                if let Some(period) = month {
-                    {
-                        let running = period == current;
-                        let last_day = if running { today.day() } else { period.days() };
-                        let before = period.shift(-1);
-                        let previous = app.read(|db| movements::list(db, &Filter::month(before)))?;
-                        rsx! {
-                            pace::SpendingPace {
-                                currency,
-                                period,
-                                running,
-                                spent: cumulative_by_day(&items, currency, period, last_day),
-                                previous: cumulative_by_day(&previous, currency, before, before.days()),
-                            }
-                            div { class: "insights__pair-row",
+                    if let Some(period) = month {
+                        {
+                            let running = period == current;
+                            let last_day = if running { today.day() } else { period.days() };
+                            let before = period.shift(-1);
+                            let previous = app.read(|db| movements::list(db, &Filter::month(before)))?;
+                            rsx! {
+                                pace::SpendingPace {
+                                    currency,
+                                    period,
+                                    running,
+                                    spent: cumulative_by_day(&items, currency, period, last_day),
+                                    previous: cumulative_by_day(&previous, currency, before, before.days()),
+                                }
+                                pending::Pending {}
                                 changes::CategoryChanges { currency, period, running }
                                 changes::TopMerchants { currency, period, merchants: top_merchants(&items, currency, 5) }
+                                if let Some(flow) = money_flow(totals) {
+                                    div { class: "dashboard__wide",
+                                        flow::MoneyFlowCard { currency, period, flow, categories: all_categories.clone() }
+                                    }
+                                }
                             }
-                            if let Some(flow) = money_flow(totals) {
-                                flow::MoneyFlowCard { currency, period, flow, categories: all_categories.clone() }
-                            }
-                        }
-                    }
-                }
-                for (i, (&currency, totals)) in summary.currencies.iter().enumerate() {
-                    // La segunda moneda es ocasional: empieza plegada.
-                    if i > 0 {
-                        CollapsibleCurrency {
-                            key: "{currency.code()}",
-                            currency,
-                            totals: (totals.income.total, totals.expense.total),
-                            CurrencyDetail { currency, month, summary: totals.clone(), categories: all_categories.clone(), with_stats: true }
                         }
                     } else {
-                        div { key: "{currency.code()}", class: "dashboard__currency-group",
-                            if many {
-                                span { class: "dashboard__currency-group-label", "{currency_name(currency)} · {currency.code()}" }
+                        pending::Pending {}
+                    }
+                    for (i, (&currency, totals)) in summary.currencies.iter().enumerate() {
+                        // La segunda moneda es ocasional: empieza plegada.
+                        if i > 0 {
+                            CollapsibleCurrency {
+                                key: "{currency.code()}",
+                                currency,
+                                totals: (totals.income.total, totals.expense.total),
+                                CurrencyDetail { currency, month, summary: totals.clone(), categories: all_categories.clone(), with_stats: true }
                             }
-                            CurrencyDetail { currency, month, summary: totals.clone(), categories: all_categories.clone(), with_stats: false }
+                        } else {
+                            section { key: "{currency.code()}", class: "dashboard__group",
+                                if many {
+                                    h2 { class: "dashboard__group-label", "{currency_name(currency)} · {currency.code()}" }
+                                }
+                                CurrencyDetail { currency, month, summary: totals.clone(), categories: all_categories.clone(), with_stats: false }
+                            }
+                        }
+                    }
+                } else {
+                    pending::Pending {}
+                    div { class: "dashboard__wide",
+                        Card {
+                            if month == Some(current) {
+                                p { class: "dashboard__lead-line",
+                                    "{month_name(current)} recién empieza."
+                                    Button { variant: Variant::Link, onclick: move |_| viewed.set(Some(current.shift(-1))),
+                                        "{closing(&trends, current.shift(-1))}"
+                                    }
+                                }
+                            } else {
+                                p { class: "dashboard__empty", if month.is_some() { "Sin movimientos este mes" } else { "Sin movimientos" } }
+                            }
                         }
                     }
                 }
-            } else if month == Some(current) {
-                Card {
-                    p { class: "dashboard__lead-line",
-                        "{month_name(current)} recién empieza."
-                        button {
-                            r#type: "button",
-                            class: "dashboard__lead-link",
-                            onclick: move |_| viewed.set(Some(current.shift(-1))),
-                            "{closing(&trends, current.shift(-1))} →"
+                trends::MonthlyTrends { trends, end, active: month, onselect: move |p| viewed.set(Some(p)) }
+            }
+        }
+    }
+}
+
+/// Lo que entró, lo que salió y lo que quedó, en una sola línea.
+#[component]
+fn MonthSummary(title: String, currency: Currency, income: Cents, expense: Cents, note: Option<String>, children: Element) -> Element {
+    let balance = income - expense;
+    let good = balance.0 >= 0;
+    let (label, sign) = if good { ("Te quedó", "+") } else { ("Gastaste de más", "−") };
+    rsx! {
+        section { class: "month-summary__panel dashboard__wide",
+            div { class: "month-summary__top",
+                h2 { class: "month-summary__title", "{title}" }
+                dl { class: "month-summary__figures",
+                    div { class: "month-summary__figure",
+                        dt { class: "month-summary__label", "Entró" }
+                        dd { class: "month-summary__amount month-summary__income", "{format_money(currency, income)}" }
+                    }
+                    div { class: "month-summary__figure",
+                        dt { class: "month-summary__label", "Salió" }
+                        dd { class: "month-summary__amount", "{format_money(currency, expense)}" }
+                    }
+                    div { class: "month-summary__figure month-summary__result",
+                        dt { class: "month-summary__label", "{label}" }
+                        dd {
+                            class: cx(&[
+                                ("month-summary__amount month-summary__balance", true),
+                                ("month-summary__income", good),
+                                ("month-summary__negative", !good),
+                            ]),
+                            "{sign}{format_money(currency, balance.abs())}"
                         }
                     }
                 }
-            } else {
-                Card {
-                    p { class: "dashboard__empty", if month.is_some() { "Sin movimientos este mes" } else { "Sin movimientos" } }
+                if let Some(n) = note {
+                    p { class: "month-summary__note", "{n}" }
                 }
             }
-            trends::MonthlyTrends { trends, end, active: month, onselect: move |p| viewed.set(Some(p)) }
+            {children}
         }
     }
 }
@@ -198,22 +231,14 @@ fn CollapsibleCurrency(
     let mut expanded = use_signal(|| false);
     let name = currency_name(currency);
     rsx! {
-        div { class: "collapsible-currency-block__group",
-            div { class: "collapsible-currency-block__head",
-                div { class: "collapsible-currency-block__head-info",
-                    span { class: "collapsible-currency-block__label", "{name} · {currency.code()}" }
-                    if let Some((income, expense)) = totals.filter(|_| !expanded()) {
-                        div { class: "collapsible-currency-block__summary",
-                            span { class: "dashboard__compact-income", "Ingresos {format_money(currency, income)}" }
-                            span { class: "dashboard__compact-expense", "Gastos {format_money(currency, expense)}" }
-                        }
-                    }
+        section { class: "dashboard__group",
+            div { class: "dashboard__group-head",
+                h2 { class: "dashboard__group-label", "{name} · {currency.code()}" }
+                if let Some((income, expense)) = totals.filter(|_| !expanded()) {
+                    span { class: "dashboard__compact-income", "Ingresos {format_money(currency, income)}" }
+                    span { "Gastos {format_money(currency, expense)}" }
                 }
-                button {
-                    r#type: "button",
-                    class: "collapsible-currency-block__toggle",
-                    aria_expanded: expanded(),
-                    onclick: move |_| expanded.toggle(),
+                Button { variant: Variant::Link, onclick: move |_| expanded.toggle(),
                     if expanded() { "Ocultar detalle" } else { "Ver detalle de {name}" }
                 }
             }
@@ -236,7 +261,7 @@ fn CurrencyDetail(
     let net = summary.net();
     rsx! {
         if with_stats {
-            div { class: "dashboard__stat-row",
+            div { class: "dashboard__stats",
                 StatCard { label: "Ingresos", amount: format_money(currency, summary.income.total), tone: Tone::Income }
                 StatCard { label: "Gastos", amount: format_money(currency, summary.expense.total), tone: Tone::Expense }
                 StatCard { label: "Saldo", amount: signed(currency, net), tone: if net.0 < 0 { Tone::Negative } else { Tone::Positive } }
@@ -263,17 +288,15 @@ fn Breakdown(
     let category_color = |s: &Slice| color_of(&categories, s.key.as_deref());
     let bank_color = |s: &Slice| s.key.as_deref().map_or(NEUTRAL, provider_color);
     rsx! {
-        div { class: "dashboard__chart-row",
-            Card {
-                h2 { class: "dashboard__card-title", "{word} por categoría" }
+        div { class: "dashboard__pair",
+            Card { title: "{word} por categoría",
                 TopBars {
                     currency,
                     bars: bars(&totals.by_category, category_color),
                     onselect: move |category| open_movements(app, month, MovementsQuery { kind: Some(kind), category: Some(category), ..Default::default() }),
                 }
             }
-            Card {
-                h2 { class: "dashboard__card-title", "{word} por origen" }
+            Card { title: "{word} por origen",
                 TopBars {
                     currency,
                     bars: bars(&totals.by_provider, bank_color),
@@ -319,8 +342,10 @@ fn TopBars(currency: Currency, bars: Vec<Bar>, onselect: EventHandler<Pick>) -> 
             },
         }
         if foldable {
-            button { r#type: "button", class: "dashboard__more-toggle", onclick: move |_| show_all.toggle(),
-                if show_all() { "Ver menos" } else { "Ver las {total}" }
+            p { class: "dashboard__more",
+                Button { variant: Variant::Link, onclick: move |_| show_all.toggle(),
+                    if show_all() { "Ver menos" } else { "Ver las {total}" }
+                }
             }
         }
     }

@@ -55,7 +55,7 @@ pub fn Waiting() -> Element {
                     }
                 } else if work.agents.read().is_some() {
                     p { class: "gmail__lead", "Para interpretar esto hace falta un agente: Claude Code, Codex, Gemini CLI u Ollama." }
-                    button { r#type: "button", class: "asistente__link", onclick: move |_| app.go(Route::Agents), "Ver cómo instalar uno" }
+                    Button { variant: Variant::Link, onclick: move |_| app.go(Route::Agents), "Ver cómo instalar uno" }
                 }
                 ul { class: "inbox__list", aria_label: "Documentos por interpretar",
                     for d in failed.into_iter().chain(pending) {
@@ -97,23 +97,21 @@ fn Row(document: Document, reading: Signal<Option<String>>, hiding: Signal<Optio
                     span { class: "gmail__connection-error", "{warning}" }
                 }
                 div { class: "asistente__actions",
-                    button { r#type: "button", class: "asistente__link", aria_label: "Leer {title}", onclick: move |_| reading.set(Some(read.clone())), "Leer" }
+                    Button { variant: Variant::Link, label: "Leer {title}", onclick: move |_| reading.set(Some(read.clone())), "Leer" }
                     if failed {
-                        button {
-                            r#type: "button",
-                            class: "asistente__link",
-                            aria_label: "Que mi agente lea {title}",
+                        Button {
+                            variant: Variant::Link,
+                            label: "Que mi agente lea {title}",
                             onclick: move |_| { app.write(|db| documents::hand_to_agent(db, &retry)); },
                             "Que lo lea mi agente"
                         }
                     }
                     if document.source == DocumentSource::Email {
-                        button { r#type: "button", class: "asistente__link", aria_label: "No volver a mostrar correos como {title}", onclick: move |_| hiding.set(Some(copy.clone())), "No mostrar más así" }
+                        Button { variant: Variant::Link, label: "No volver a mostrar correos como {title}", onclick: move |_| hiding.set(Some(copy.clone())), "No mostrar más así" }
                     }
-                    button {
-                        r#type: "button",
-                        class: "asistente__delete-link",
-                        aria_label: "Descartar {title}",
+                    Button {
+                        variant: Variant::DangerLink,
+                        label: "Descartar {title}",
                         onclick: move |_| {
                             let (id, error) = (drop.clone(), before.clone());
                             if app.write(|db| documents::set_status(db, &id, DocumentStatus::Ignored, None)).is_some() {
@@ -210,10 +208,9 @@ pub fn Ignored() -> Element {
                 for r in rules {
                     li { key: "{r.id}", class: "gmail__issuer-row",
                         span { class: "gmail__connection-meta", "De {r.from_domain}, con «{r.subject_contains}»" }
-                        button {
-                            r#type: "button",
-                            class: "gmail__disconnect-btn",
-                            aria_label: "Volver a mostrar «{r.subject_contains}»",
+                        Button {
+                            variant: Variant::DangerLink,
+                            label: "Volver a mostrar «{r.subject_contains}»",
                             onclick: move |_| { app.write(|db| documents::delete_ignore_rule(db, &r.id)); },
                             "Volver a mostrar"
                         }

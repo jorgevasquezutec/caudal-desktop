@@ -60,10 +60,11 @@ fn main() {
     let go = |id: &str| format!("document.getElementById('nav-{id}').click()");
     let title = |t: &str| format!("return document.querySelector('h1')?.innerText.includes('{t}') ?? false");
     let click = |text: &str| format!("e2e.click('{text}', true)");
-    for (id, heading) in [("movimientos", "Movimientos"), ("resumen", ""), ("impuestos", "Impuestos"), ("apartados", ""), ("movimientos", "Movimientos")] {
+    for (id, heading) in [("movimientos", "Movimientos"), ("resumen", ""), ("impuestos", "Pagos a cuenta"), ("apartados", ""), ("movimientos", "Movimientos")] {
         time(id, &go(id), &title(heading));
     }
-    time("movimientos: todos los meses", &click("Ver todos los meses"), "return e2e.text().includes('Todos los meses')");
+    time("movimientos: abrir las fechas", "e2e.click('Fechas:')", "return e2e.has('Todas las fechas')");
+    time("movimientos: todas las fechas", &click("Todas las fechas"), "return e2e.has('Fechas: Todas las fechas')");
     time("movimientos: abrir uno", "document.querySelector('tr[id^=\"fila-\"]').click()", "return e2e.text().includes('Editar movimiento')");
     time("movimientos: cerrarlo", &click("Cerrar"), "return !e2e.text().includes('Editar movimiento')");
     time("movimientos: cargar más", "window.antes = document.querySelectorAll('tr[id^=\"fila-\"]').length; e2e.click('Cargar más')",

@@ -3,18 +3,19 @@
 use crate::jobs::upkeep;
 use crate::paths;
 use crate::ui::files::pick;
-use crate::ui::kit::{cx, Button, Card, ConfirmHost, Logo, NoticeHost, Variant};
-use crate::ui::pages;
-use crate::ui::state::{use_app, App, MovementsQuery, Route};
+use crate::ui::kit::{cx, Button, Card, ConfirmHost, Icon, NoticeHost, Screen, Variant, SIDEBAR};
+use crate::ui::menu;
+use crate::ui::pages::{self, movements::AddMovement};
+use crate::ui::state::{use_app, App, Command, MovementsQuery, Route};
+use crate::ui::window::{use_remember_size, Grip};
 use crate::ui::work::Work;
 use caudal_core::error::{Cause, Error};
-use caudal_core::services::proposals;
+use caudal_core::services::{proposals, receivables, repeated};
 use caudal_core::Db;
+use dioxus::desktop::use_muda_event_handler;
 use dioxus::prelude::*;
 use std::path::PathBuf;
 use std::time::Duration;
-
-const COLLAPSED: &str = "ui.sidebar_collapsed";
 
 #[component]
 pub fn Shell() -> Element {
@@ -111,10 +112,9 @@ fn Broken(trouble: Trouble, onopen: EventHandler<Db>) -> Element {
                             for path in copies {
                                 li { key: "{stem(&path)}", class: "gmail__issuer-row",
                                     span { class: "gmail__connection-meta", "{stem(&path)}" }
-                                    button {
-                                        r#type: "button",
-                                        class: "gmail__disconnect-btn",
-                                        aria_label: "Restaurar {stem(&path)}",
+                                    Button {
+                                        variant: Variant::DangerLink,
+                                        label: "Restaurar {stem(&path)}",
                                         onclick: move |_| chosen.set(Some(Remedy::Copy(path.clone()))),
                                         "Restaurar"
                                     }
@@ -162,7 +162,7 @@ fn Broken(trouble: Trouble, onopen: EventHandler<Db>) -> Element {
 }
 
 #[component]
-fn Ready(app: App) -> Element {
+fn Ready(mut app: App) -> Element {
     use_context_provider(|| app);
     let work = use_context_provider(|| Work::new(app));
     use_future(move || work.look_for_agents());
@@ -181,18 +181,35 @@ fn Ready(app: App) -> Element {
         }
     });
 
+    use_remember_size();
+    use_effect(move || menu::follow(&app.route.read()));
+    let choose = move |id: &str| {
+        // Con un formulario abierto, lo de atrás espera.
+        if *app.sheets.peek() > 0 {
+            return;
+        }
+        if let Some(command) = menu::command(id) {
+            run(app, command);
+        }
+    };
+    use_muda_event_handler(move |event| choose(&event.id().0));
+    #[cfg(feature = "e2e")]
+    crate::e2e_bridge::use_menu(choose);
+
     rsx! {
-        div { class: "layout__shell",
+        div { class: if cfg!(target_os = "macos") { "layout__shell window__mac" } else { "layout__shell" },
             Sidebar {}
-            main { class: "layout__main", id: "contenido",
-                // Con clave por sección, cambiar de pantalla limpia el error de la anterior.
+            main { class: "layout__main",
+                // Con clave por pantalla, cambiar de una a otra limpia el error de la anterior.
                 for key in [section(&app.route.read())] {
                     ErrorBoundary {
                         key: "{key}",
                         handle_error: |e: ErrorContext| rsx! {
-                            div { class: "page__empty", role: "alert",
-                                p { class: "page__empty-title", "No se pudo mostrar esta pantalla" }
-                                p { "{e.error().map(|x| x.to_string()).unwrap_or_default()}" }
+                            Screen { title: "Caudal",
+                                div { class: "page__empty", role: "alert",
+                                    p { class: "page__empty-title", "No se pudo mostrar esta pantalla" }
+                                    p { "{e.error().map(|x| x.to_string()).unwrap_or_default()}" }
+                                }
                             }
                         },
                         pages::Current {}
@@ -200,61 +217,77 @@ fn Ready(app: App) -> Element {
                 }
             }
         }
+        if let Some(date) = (app.adding)() {
+            AddMovement { date, onclose: move |_| app.adding.set(None) }
+        }
         ConfirmHost {}
         NoticeHost {}
+    }
+}
+
+/// Lo que se pide desde el menú: lo que no resuelve el marco va a la pantalla.
+fn run(mut app: App, command: Command) {
+    let listing = matches!(*app.route.peek(), Route::Movements(_));
+    match command {
+        Command::Go(route) => app.go(route),
+        Command::ToggleSidebar => {
+            app.write(|db| {
+                let hidden = db.setting(SIDEBAR)? == Some(true);
+                db.set_setting(SIDEBAR, &!hidden)
+            });
+        }
+        // La lista propone una fecha del mes que se está mirando.
+        Command::NewMovement if !listing => app.adding.set(app.peek(|db| Ok(db.today()))),
+        Command::Search => {
+            document::eval("document.querySelector('.screen__screen .search-field__field')?.focus()");
+        }
+        other => app.send(other),
     }
 }
 
 #[component]
 fn Sidebar() -> Element {
     let app = use_app();
-    let collapsed = app.read(|db| db.setting(COLLAPSED)).ok().flatten() == Some(true);
-    let waiting = app.read(proposals::count_pending).unwrap_or_default();
-    let (toggle, chevron) =
-        if collapsed { ("Expandir menú", "M7.5 5l5 5-5 5") } else { ("Contraer menú", "M12.5 5l-5 5 5 5") };
+    let collapsed = app.read(|db| db.setting(SIDEBAR)).ok().flatten() == Some(true);
+    let proposed = app.read(proposals::count_pending).ok().and_then(|n| usize::try_from(n).ok()).unwrap_or_default();
+    let pending = app.read(repeated::waiting).unwrap_or_default();
+    let owed = app.read(receivables::list_open).map(|l| l.len()).unwrap_or_default();
     rsx! {
         aside { class: cx(&[("sidebar__sidebar", true), ("sidebar__collapsed", collapsed)]),
-            div { class: "sidebar__brand",
-                Logo {}
-                span { class: "sidebar__brand-name", "Caudal" }
-            }
+            div { class: "sidebar__top", Grip {} }
             nav { class: "sidebar__nav", aria_label: "Principal",
-                Item { route: Route::Dashboard, label: "Resumen", icon: "M4 17v-6M10 17V7M16 17V3", collapsed }
-                Item { route: Route::Movements(MovementsQuery::default()), label: "Movimientos", icon: "M3 5h.01M7 5h10M3 10h.01M7 10h10M3 15h.01M7 15h10", collapsed }
-                Item { route: Route::Allocations, label: "Apartados", icon: "M10 3a7 7 0 1 0 7 7h-7zM12.5 2.6A7 7 0 0 1 17.4 7.5h-4.9z", collapsed }
-                Item { route: Route::Taxes, label: "Impuestos", icon: "M3 7.25 10 3l7 4.25zM5.25 9.5v5M8.4 9.5v5M11.6 9.5v5M14.75 9.5v5M3 17h14", collapsed }
-                div { class: "sidebar__group", role: "presentation",
-                    span { class: "sidebar__group-label", "Configuración" }
-                }
-                Item { route: Route::Inbox, label: "Conexiones", icon: "M4 4.5h12A1.5 1.5 0 0 1 17.5 6v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 14V6A1.5 1.5 0 0 1 4 4.5zM3 5.5l7 6 7-6", collapsed, count: waiting }
-                Item { route: Route::Rules, label: "Categorías y reglas", icon: "M2.5 5h17M7 3v4M2.5 10h15M13 8v4M2.5 15h15M9.5 13v4", collapsed }
-                Item { route: Route::Recurring, label: "Recurrentes", icon: "M15.5 8.5A6 6 0 0 0 4.6 7M4.3 3.8v3.4h3.4M4.5 11.5A6 6 0 0 0 15.4 13M15.7 16.2v-3.4h-3.4", collapsed }
-                Item { route: Route::Agents, label: "Asistente IA", icon: "M4.5 3.5h11A1.5 1.5 0 0 1 17 5v7a1.5 1.5 0 0 1-1.5 1.5H10l-3.4 3v-3H4.5A1.5 1.5 0 0 1 3 12V5a1.5 1.5 0 0 1 1.5-1.5z", collapsed }
-                Item { route: Route::Settings, label: "Ajustes", icon: "M10 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4", collapsed }
-            }
-            button {
-                r#type: "button",
-                class: "sidebar__item sidebar__collapse-toggle",
-                aria_label: toggle,
-                aria_pressed: collapsed,
-                title: toggle,
-                onclick: move |_| {
-                    app.write(|db| db.set_setting(COLLAPSED, &!collapsed));
-                },
-                Icon { d: chevron }
-                span { "Contraer" }
+                Item { route: Route::Dashboard, label: "Resumen", icon: "M4 17v-6M10 17V7M16 17V3" }
+                Item { route: Route::Agents, label: "Asistente IA", icon: "M4.5 3.5h11A1.5 1.5 0 0 1 17 5v7a1.5 1.5 0 0 1-1.5 1.5H10l-3.4 3v-3H4.5A1.5 1.5 0 0 1 3 12V5a1.5 1.5 0 0 1 1.5-1.5z" }
+                p { class: "sidebar__group-label", "Tu plata" }
+                Item { route: Route::Movements(MovementsQuery::default()), label: "Movimientos", icon: "M3 5h.01M7 5h10M3 10h.01M7 10h10M3 15h.01M7 15h10" }
+                Item { route: Route::Review, label: "Por revisar", icon: "M3 10.5l3.5 3.5L14 6.5M10.5 14L17.5 7", count: pending, what: "por revisar" }
+                Item { route: Route::Receivables, label: "Por cobrar", icon: "M10 3v9M6.5 8.8L10 12.3l3.5-3.5M3.5 13v3a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-3", count: owed, what: "por cobrar" }
+                Item { route: Route::People, label: "Personas", icon: "M7.5 9.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2.5 16.5a5 5 0 0 1 10 0M13 4a3 3 0 0 1 0 5.2M14.5 12a5 5 0 0 1 3 4.5" }
+                Item { route: Route::Recurring, label: "Recurrentes", icon: "M15.5 8.5A6 6 0 0 0 4.6 7M4.3 3.8v3.4h3.4M4.5 11.5A6 6 0 0 0 15.4 13M15.7 16.2v-3.4h-3.4" }
+                Item { route: Route::Allocations, label: "Apartados", icon: "M10 3a7 7 0 1 0 7 7h-7zM12.5 2.6A7 7 0 0 1 17.4 7.5h-4.9z" }
+                p { class: "sidebar__group-label", "Impuestos" }
+                Item { route: Route::Taxes, label: "Pagos a cuenta", icon: "M3 7.25 10 3l7 4.25zM5.25 9.5v5M8.4 9.5v5M11.6 9.5v5M14.75 9.5v5M3 17h14" }
+                Item { route: Route::Deductions, label: "Deducción 3 UIT", icon: "M5 2.5h10v15l-2.5-1.5L10 17.5 7.5 16 5 17.5zM8 6.5h4M8 10h4" }
+                p { class: "sidebar__group-label", "Configuración" }
+                Item { route: Route::Inbox, label: "Conexiones", icon: "M4 4.5h12A1.5 1.5 0 0 1 17.5 6v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 14V6A1.5 1.5 0 0 1 4 4.5zM3 5.5l7 6 7-6", count: proposed, what: "por aprobar" }
+                Item { route: Route::Rules, label: "Categorías y reglas", icon: "M2.5 5h17M7 3v4M2.5 10h15M13 8v4M2.5 15h15M9.5 13v4" }
+                Item { route: Route::Settings, label: "Ajustes", icon: "M10 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4" }
             }
         }
     }
 }
 
-/// A qué destino del menú pertenece cada pantalla: las hermanas comparten uno.
+/// El nombre de cada pantalla en el menú lateral.
 fn section(route: &Route) -> &'static str {
     match route {
         Route::Dashboard => "resumen",
-        Route::Movements(_) | Route::Review | Route::People | Route::Receivables => "movimientos",
+        Route::Movements(_) => "movimientos",
+        Route::Review => "por-revisar",
+        Route::People => "personas",
+        Route::Receivables => "por-cobrar",
         Route::Allocations => "apartados",
-        Route::Taxes | Route::Deductions => "impuestos",
+        Route::Taxes => "impuestos",
+        Route::Deductions => "deducciones",
         Route::Inbox => "conexiones",
         Route::Rules => "reglas",
         Route::Recurring => "recurrentes",
@@ -268,10 +301,10 @@ fn Item(
     route: Route,
     label: &'static str,
     icon: &'static str,
-    collapsed: bool,
-    /// Cuánto espera ahí a la persona.
+    /// Cuánto espera ahí a la persona, y qué es.
     #[props(default)]
-    count: i64,
+    count: usize,
+    #[props(default)] what: &'static str,
 ) -> Element {
     let app = use_app();
     let key = section(&route);
@@ -282,31 +315,12 @@ fn Item(
             id: "nav-{key}",
             class: cx(&[("sidebar__item", true), ("sidebar__item-active", active)]),
             aria_current: if active { "page" },
-            title: if collapsed { label },
             onclick: move |_| app.go(route.clone()),
             Icon { d: icon }
             span { "{label}" }
             if count > 0 {
-                span { class: "sidebar__count", aria_label: "{count} por aprobar", "{count}" }
+                span { class: "sidebar__count", aria_label: "{count} {what}", "{count}" }
             }
-        }
-    }
-}
-
-#[component]
-pub fn Icon(d: &'static str) -> Element {
-    rsx! {
-        svg {
-            view_box: "0 0 20 20",
-            // El último svg de un ítem se dibuja como candado en la hoja web.
-            style: "width:20px;height:20px;margin-left:0;color:inherit",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "1.7",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
-            "aria-hidden": "true",
-            path { d }
         }
     }
 }

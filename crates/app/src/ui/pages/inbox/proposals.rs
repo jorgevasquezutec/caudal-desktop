@@ -80,17 +80,16 @@ pub fn Proposals() -> Element {
                                         span { class: "gmail__connection-error", "{warning}" }
                                     }
                                     div { class: "asistente__actions",
-                                        button { r#type: "button", class: "asistente__link", aria_label: "Aprobar {title}", onclick: move |_| approve(vec![yes.clone()]), "Aprobar" }
+                                        Button { variant: Variant::Link, label: "Aprobar {title}", onclick: move |_| approve(vec![yes.clone()]), "Aprobar" }
                                         if editable {
-                                            button { r#type: "button", class: "asistente__link", aria_label: "Corregir {title}", onclick: move |_| editing.set(Some(copy.clone())), "Corregir" }
+                                            Button { variant: Variant::Link, label: "Corregir {title}", onclick: move |_| editing.set(Some(copy.clone())), "Corregir" }
                                         }
                                         if let Some(id) = source {
-                                            button { r#type: "button", class: "asistente__link", aria_label: "Ver de dónde salió {title}", onclick: move |_| reading.set(Some(id.clone())), "Ver origen" }
+                                            Button { variant: Variant::Link, label: "Ver de dónde salió {title}", onclick: move |_| reading.set(Some(id.clone())), "Ver origen" }
                                         }
-                                        button {
-                                            r#type: "button",
-                                            class: "asistente__delete-link",
-                                            aria_label: "Rechazar {title}",
+                                        Button {
+                                            variant: Variant::DangerLink,
+                                            label: "Rechazar {title}",
                                             onclick: move |_| { app.write(|db| proposals::reject(db, std::slice::from_ref(&no))); },
                                             "Rechazar"
                                         }

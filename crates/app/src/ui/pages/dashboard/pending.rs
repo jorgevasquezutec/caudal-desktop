@@ -1,6 +1,7 @@
 //! "Pendientes": lo que pide atención hoy, sin importar qué mes se mira.
 
 use super::month_name;
+use crate::ui::kit::Card;
 use crate::ui::state::{use_app, Route};
 use caudal_core::dates::{short_date, Period};
 use caudal_core::models::MovementKind;
@@ -34,21 +35,29 @@ pub fn Pending() -> Element {
     }
     let owed = owed.iter().map(|(c, v)| format_money(*c, *v)).collect::<Vec<_>>().join(" · ");
     rsx! {
-        section { class: "dashboard__pending", aria_labelledby: "pendientes",
-            h2 { id: "pendientes", class: "dashboard__pending-title",
+        Card {
+            h2 { class: "card__title",
                 "Pendientes "
-                span { class: "dashboard__pending-hint", "al día de hoy" }
+                span { class: "upcoming__hint", "al día de hoy" }
             }
-            if to_review > 0 {
-                button { r#type: "button", class: "dashboard__review-line", onclick: move |_| app.go(Route::Review),
-                    if to_review == 1 { "Tienes 1 movimiento por revisar" } else { "Tienes {to_review} movimientos por revisar" }
-                    span { class: "dashboard__review-cta", "Revisar" }
-                }
-            }
-            if !owed.is_empty() {
-                button { r#type: "button", class: "owed-line__line", onclick: move |_| app.go(Route::Receivables),
-                    "Te deben {owed}"
-                    span { class: "owed-line__cta", "Ver por cobrar" }
+            if to_review > 0 || !owed.is_empty() {
+                ul { class: "upcoming__list",
+                    if to_review > 0 {
+                        li {
+                            button { r#type: "button", class: "upcoming__todo", onclick: move |_| app.go(Route::Review),
+                                if to_review == 1 { "Tienes 1 movimiento por revisar" } else { "Tienes {to_review} movimientos por revisar" }
+                                span { class: "upcoming__cta", "Revisar" }
+                            }
+                        }
+                    }
+                    if !owed.is_empty() {
+                        li {
+                            button { r#type: "button", class: "upcoming__todo", onclick: move |_| app.go(Route::Receivables),
+                                "Te deben {owed}"
+                                span { class: "upcoming__cta", "Ver por cobrar" }
+                            }
+                        }
+                    }
                 }
             }
             if upcoming {
@@ -58,47 +67,78 @@ pub fn Pending() -> Element {
     }
 }
 
+enum Next {
+    Tax(TaxDue),
+    Collection(UpcomingCollection),
+    Recurring(UpcomingRecurring),
+}
+
+impl Next {
+    fn date(&self) -> NaiveDate {
+        match self {
+            Self::Tax(t) => t.date,
+            Self::Collection(c) => c.date,
+            Self::Recurring(r) => r.date,
+        }
+    }
+}
+
 #[component]
 fn Upcoming(tax: Option<TaxDue>, collections: Vec<UpcomingCollection>, recurring: Vec<UpcomingRecurring>) -> Element {
     let app = use_app();
     let today = app.read(|db| Ok(db.today()))?;
+    let mut list: Vec<Next> = tax.into_iter().map(Next::Tax).collect();
+    list.extend(collections.into_iter().map(Next::Collection));
+    list.extend(recurring.into_iter().map(Next::Recurring));
+    list.sort_by_key(Next::date);
     rsx! {
-        section { class: "upcoming__section", aria_labelledby: "lo-que-viene",
+        section { aria_labelledby: "lo-que-viene",
             h3 { id: "lo-que-viene", class: "upcoming__title", "Lo que viene ({UPCOMING_DAYS} días)" }
             ul { class: "upcoming__list",
-                if let Some(tax) = tax {
-                    TaxRow { tax, today }
-                }
-                for c in collections {
-                    li { key: "{c.installment_id}",
-                        button { r#type: "button", class: "upcoming__link-row", onclick: move |_| app.go(Route::Receivables),
-                            if c.overdue {
-                                span { class: "upcoming__overdue", "venció {day_month(c.date, today)}" }
-                            } else {
-                                span { class: "upcoming__date", "{day_month(c.date, today)}" }
-                            }
-                            span { class: "upcoming__text", "Cobro: {short_name(&c.counterparty)}" }
-                            span { class: "upcoming__income", "{format_money(c.currency, c.remaining)}" }
-                        }
-                    }
-                }
-                for UpcomingRecurring { date, recurring: r } in recurring {
-                    {
-                        let (class, sign, unnamed) = match r.kind {
-                            MovementKind::Income => ("upcoming__income", "+", "Ingreso"),
-                            MovementKind::Expense => ("upcoming__amount", "-", "Gasto"),
-                        };
-                        let name = r.counterparty.as_deref().unwrap_or(unnamed);
-                        rsx! {
-                            li { key: "{r.id}-{date}", class: "upcoming__row",
-                                span { class: "upcoming__date", "{day_month(date, today)}" }
-                                span { class: "upcoming__text", "{name}" }
-                                span { class, "{sign}{format_money(r.currency, r.amount)}" }
-                            }
-                        }
+                for next in list {
+                    match next {
+                        Next::Tax(tax) => rsx! { TaxRow { key: "{tax.period}", tax, today } },
+                        Next::Collection(c) => rsx! { CollectionRow { key: "{c.installment_id}", collection: c, today } },
+                        Next::Recurring(r) => rsx! { RecurringRow { key: "{r.recurring.id}-{r.date}", next: r, today } },
                     }
                 }
             }
+        }
+    }
+}
+
+#[component]
+fn CollectionRow(collection: UpcomingCollection, today: NaiveDate) -> Element {
+    let app = use_app();
+    let c = collection;
+    rsx! {
+        li {
+            button { r#type: "button", class: "upcoming__link-row", onclick: move |_| app.go(Route::Receivables),
+                if c.overdue {
+                    span { class: "upcoming__overdue", "venció {day_month(c.date, today)}" }
+                } else {
+                    span { class: "upcoming__date", "{day_month(c.date, today)}" }
+                }
+                span { class: "upcoming__text", "Cobro: {short_name(&c.counterparty)}" }
+                span { class: "upcoming__income", "{format_money(c.currency, c.remaining)}" }
+            }
+        }
+    }
+}
+
+#[component]
+fn RecurringRow(next: UpcomingRecurring, today: NaiveDate) -> Element {
+    let r = next.recurring;
+    let (class, sign, unnamed) = match r.kind {
+        MovementKind::Income => ("upcoming__income", "+", "Ingreso"),
+        MovementKind::Expense => ("upcoming__amount", "-", "Gasto"),
+    };
+    let name = r.counterparty.as_deref().unwrap_or(unnamed);
+    rsx! {
+        li { class: "upcoming__row",
+            span { class: "upcoming__date", "{day_month(next.date, today)}" }
+            span { class: "upcoming__text", "{name}" }
+            span { class, "{sign}{format_money(r.currency, r.amount)}" }
         }
     }
 }
@@ -116,7 +156,7 @@ fn TaxRow(tax: TaxDue, today: NaiveDate) -> Element {
             button { r#type: "button", class: "upcoming__link-row", onclick: move |_| app.go(Route::Taxes),
                 span { class: "upcoming__date", "{when}" }
                 span { class: "upcoming__text",
-                    "Pago a cuenta de {month_name(tax.period).to_lowercase()}"
+                    "Pago a cuenta de {month_name(tax.period).to_lowercase()} "
                     span { class: "upcoming__cta", if tax.date < today { "¿Ya lo pagaste?" } else { "Ver detalle" } }
                 }
                 span { class: "upcoming__amount", "{format_money(Currency::Pen, tax.amount)}" }

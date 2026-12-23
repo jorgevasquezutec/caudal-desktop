@@ -23,8 +23,7 @@ pub fn CategoryChanges(currency: Currency, period: Period, running: bool) -> Ele
         return rsx! {};
     }
     rsx! {
-        Card {
-            h2 { class: "insights__card-title", "Qué cambió vs tu promedio" }
+        Card { title: "Qué cambió vs tu promedio",
             ul { class: "insights__rows",
                 for c in changes {
                     {
@@ -79,8 +78,7 @@ pub fn TopMerchants(currency: Currency, period: Period, merchants: Vec<Merchant>
     let app = use_app();
     let Some(max) = merchants.first().map(|m| m.total) else { return rsx! {} };
     rsx! {
-        Card {
-            h2 { class: "insights__card-title", "Dónde gastas" }
+        Card { title: "Dónde gastas",
             ul { class: "insights__rows",
                 for m in merchants {
                     {

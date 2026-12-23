@@ -1,5 +1,5 @@
 use super::shortcuts::ShortcutsHelp;
-use crate::ui::kit::{provider_color, Button, Chevron, Choice, DateField, FilterSelect, Popover, SearchField, CRITICAL, GOOD, NEUTRAL};
+use crate::ui::kit::{provider_color, Button, Chevron, Choice, DateField, FilterSelect, Popover, Variant, CRITICAL, GOOD, NEUTRAL};
 use crate::ui::pickers::category_choices;
 use crate::ui::state::{use_app, MovementsQuery, Range, Route};
 use caudal_core::dates::{short_date, Period};
@@ -23,7 +23,7 @@ fn picked(p: &Option<Pick>) -> Option<String> {
 }
 
 #[component]
-pub fn Filters(query: MovementsQuery, range: Range, categories: Vec<Category>, tags: Vec<TagUsage>) -> Element {
+pub fn Filters(query: MovementsQuery, categories: Vec<Category>, tags: Vec<TagUsage>) -> Element {
     let app = use_app();
     let q = use_memo(use_reactive!(|query| query));
     let set = move |change: Box<dyn FnOnce(&mut MovementsQuery)>| {
@@ -48,84 +48,71 @@ pub fn Filters(query: MovementsQuery, range: Range, categories: Vec<Category>, t
         || query.excluded.is_some();
 
     rsx! {
-        div { class: "movements__filters",
-            div { class: "movements__search-row", id: "buscar-movimientos",
-                SearchField {
-                    label: "Buscar por comercio o descripción",
-                    value: query.search.clone(),
-                    oninput: move |v| set(Box::new(move |q| q.search = v)),
-                }
-                ShortcutsHelp {}
-            }
-            div { class: "movements__filter-bar", role: "group", aria_label: "Filtros",
-                RangePicker { range, onchange: move |r| set(Box::new(move |q| q.range = Some(r))) }
-                FilterSelect {
-                    label: "Tipo",
-                    all_label: "Todos",
-                    value: query.kind.map(|k| k.as_str().to_owned()),
-                    options: vec![Choice::new("income", "Ingresos").color(GOOD), Choice::new("expense", "Gastos").color(CRITICAL)],
-                    onchange: move |v: Option<String>| {
-                        let kind = v.as_deref().and_then(MovementKind::parse);
-                        // Una categoría de gasto no puede filtrar ingresos.
-                        let keep = match &q.peek().category {
-                            Some(Pick::Is(id)) => kind.is_none() || kinds.iter().any(|c| c.id == *id && Some(c.kind) == kind),
-                            _ => true,
-                        };
-                        set(Box::new(move |q| {
-                            q.kind = kind;
-                            if !keep { q.category = None; }
-                        }))
-                    },
-                }
-                FilterSelect {
-                    label: "Moneda",
-                    all_label: "Todas",
-                    value: query.currency.map(|c| c.code().to_owned()),
-                    options: vec![Choice::new("PEN", "Soles"), Choice::new("USD", "Dólares")],
-                    onchange: move |v: Option<String>| set(Box::new(move |q| q.currency = v.as_deref().and_then(Currency::parse))),
-                }
-                FilterSelect {
-                    label: "Origen",
-                    all_label: "Todos",
-                    value: picked(&query.provider),
-                    options: provider_options,
-                    onchange: move |v| set(Box::new(move |q| q.provider = pick(v))),
-                }
-                FilterSelect {
-                    label: "Categoría",
-                    all_label: "Todas",
-                    searchable: true,
-                    value: picked(&query.category),
-                    options: category_options,
-                    onchange: move |v| set(Box::new(move |q| q.category = pick(v))),
-                }
-                if !tags.is_empty() {
-                    FilterSelect {
-                        label: "Etiqueta",
-                        all_label: "Todas",
-                        searchable: tags.len() > 8,
-                        value: picked(&query.tag),
-                        options: tag_options,
-                        onchange: move |v| set(Box::new(move |q| q.tag = pick(v))),
-                    }
-                }
-                FilterSelect {
-                    label: "Reportes",
-                    all_label: "Todos",
-                    value: query.excluded.map(|e| if e { "no" } else { "si" }.to_owned()),
-                    options: vec![Choice::new("si", "Contabilizados"), Choice::new("no", "No contabilizados")],
-                    onchange: move |v: Option<String>| set(Box::new(move |q| q.excluded = v.map(|v| v == "no"))),
-                }
-                if any {
-                    button {
-                        r#type: "button",
-                        class: "movements__clear-filters",
-                        onclick: move |_| set(Box::new(|q| *q = MovementsQuery { range: q.range, search: q.search.clone(), ..Default::default() })),
-                        "Quitar filtros"
-                    }
-                }
+        FilterSelect {
+            label: "Tipo",
+            all_label: "Todos",
+            value: query.kind.map(|k| k.as_str().to_owned()),
+            options: vec![Choice::new("income", "Ingresos").color(GOOD), Choice::new("expense", "Gastos").color(CRITICAL)],
+            onchange: move |v: Option<String>| {
+                let kind = v.as_deref().and_then(MovementKind::parse);
+                // Una categoría de gasto no puede filtrar ingresos.
+                let keep = match &q.peek().category {
+                    Some(Pick::Is(id)) => kind.is_none() || kinds.iter().any(|c| c.id == *id && Some(c.kind) == kind),
+                    _ => true,
+                };
+                set(Box::new(move |q| {
+                    q.kind = kind;
+                    if !keep { q.category = None; }
+                }))
+            },
+        }
+        FilterSelect {
+            label: "Moneda",
+            all_label: "Todas",
+            value: query.currency.map(|c| c.code().to_owned()),
+            options: vec![Choice::new("PEN", "Soles"), Choice::new("USD", "Dólares")],
+            onchange: move |v: Option<String>| set(Box::new(move |q| q.currency = v.as_deref().and_then(Currency::parse))),
+        }
+        FilterSelect {
+            label: "Origen",
+            all_label: "Todos",
+            value: picked(&query.provider),
+            options: provider_options,
+            onchange: move |v| set(Box::new(move |q| q.provider = pick(v))),
+        }
+        FilterSelect {
+            label: "Categoría",
+            all_label: "Todas",
+            searchable: true,
+            value: picked(&query.category),
+            options: category_options,
+            onchange: move |v| set(Box::new(move |q| q.category = pick(v))),
+        }
+        if !tags.is_empty() {
+            FilterSelect {
+                label: "Etiqueta",
+                all_label: "Todas",
+                searchable: tags.len() > 8,
+                value: picked(&query.tag),
+                options: tag_options,
+                onchange: move |v| set(Box::new(move |q| q.tag = pick(v))),
             }
         }
+        FilterSelect {
+            label: "Reportes",
+            all_label: "Todos",
+            value: query.excluded.map(|e| if e { "no" } else { "si" }.to_owned()),
+            options: vec![Choice::new("si", "Contabilizados"), Choice::new("no", "No contabilizados")],
+            onchange: move |v: Option<String>| set(Box::new(move |q| q.excluded = v.map(|v| v == "no"))),
+        }
+        if any {
+            Button {
+                variant: Variant::Link,
+                onclick: move |_| set(Box::new(|q| *q = MovementsQuery { range: q.range, search: q.search.clone(), ..Default::default() })),
+                "Quitar filtros"
+            }
+        }
+        span { class: "movements__strip-end", ShortcutsHelp {} }
     }
 }
 
@@ -153,10 +140,10 @@ pub fn RangePicker(range: Range, onchange: EventHandler<Range>) -> Element {
     let mut to = use_signal(|| None::<NaiveDate>);
     let presets = presets(today);
     let label = match range {
+        Range::Month(p) => p.label(),
         _ if presets.iter().any(|(_, r)| *r == range) => {
             presets.iter().find(|(_, r)| *r == range).map(|(l, _)| (*l).to_owned()).unwrap_or_default()
         }
-        Range::Month(p) => p.label(),
         Range::Days(a, b) => format!("{} – {}", short_date(a), short_date(b)),
         Range::All => "Todas las fechas".into(),
     };
@@ -202,7 +189,7 @@ pub fn RangePicker(range: Range, onchange: EventHandler<Range>) -> Element {
                                 }
                             }
                         }
-                        div { style: "padding:var(--spacing-md);border-top:1px solid var(--color-border);display:grid;gap:var(--spacing-md)",
+                        div { class: "filter-select__dates",
                             DateField { label: "Desde", value: from(), onchange: move |v| from.set(v) }
                             DateField { label: "Hasta", value: to(), onchange: move |v| to.set(v) }
                             Button {

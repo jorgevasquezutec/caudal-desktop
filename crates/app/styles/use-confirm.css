@@ -1,8 +1,6 @@
 .use-confirm__message {
-  margin: 0;
-  font-size: var(--font-size-body);
-  line-height: 1.5;
   color: var(--color-secondary-ink);
+  text-wrap: pretty;
 }
 
 .use-confirm__actions {

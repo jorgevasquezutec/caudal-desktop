@@ -188,9 +188,8 @@ pub fn AllocationDrawer(
                 }
                 div { class: "form__actions",
                     if !is_new {
-                        button {
-                            r#type: "button",
-                            class: "allocation-drawer__delete-link",
+                        Button {
+                            variant: Variant::DangerLink,
                             onclick: move |_| {
                                 let id = removed.clone();
                                 app.ask(

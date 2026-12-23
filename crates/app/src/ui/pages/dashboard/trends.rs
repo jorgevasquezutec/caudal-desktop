@@ -26,7 +26,7 @@ pub fn MonthlyTrends(
     }
     let many = trends.len() > 1;
     rsx! {
-        section { class: "monthly-trends__section", aria_labelledby: "tendencia",
+        section { class: "monthly-trends__section dashboard__wide", aria_labelledby: "tendencia",
             div { class: "monthly-trends__section-head",
                 h2 { id: "tendencia", class: "monthly-trends__section-title", "Tendencia mensual" }
                 span { class: "monthly-trends__section-hint", "{TREND_MONTHS} meses hasta {end.label()}" }
@@ -37,9 +37,9 @@ pub fn MonthlyTrends(
                         Detail { currency, points, active, onselect }
                     }
                 } else {
-                    div { key: "{currency.code()}", class: "monthly-trends__currency-group",
+                    div { key: "{currency.code()}", class: "dashboard__group",
                         if many {
-                            span { class: "monthly-trends__currency-group-label", "{currency_name(currency)} · {currency.code()}" }
+                            h3 { class: "dashboard__group-label", "{currency_name(currency)} · {currency.code()}" }
                         }
                         Detail { currency, points, active, onselect }
                     }
@@ -61,15 +61,15 @@ fn Detail(currency: Currency, points: Vec<TrendPoint>, active: Option<Period>, o
         values: points.iter().map(value).collect(),
     };
     rsx! {
-        div { class: "monthly-trends__stat-row",
+        div { class: "dashboard__stats",
             StatCard { label: "Ingresos ({TREND_MONTHS} meses)", amount: format_money(currency, stats.income), tone: Tone::Income }
             StatCard { label: "Gastos ({TREND_MONTHS} meses)", amount: format_money(currency, stats.expense), tone: Tone::Expense }
             StatCard { label: "Ahorro acumulado", amount: signed(currency, stats.savings), tone: tone(stats.savings) }
             StatCard { label: "Ahorro promedio por mes", amount: signed(currency, stats.average_savings), tone: tone(stats.average_savings) }
         }
-        div { class: "monthly-trends__chart-row",
+        div { class: "dashboard__pair",
             Card {
-                h3 { class: "monthly-trends__card-title", "Ingresos y gastos por mes" }
+                h3 { class: "card__title", "Ingresos y gastos por mes" }
                 ColumnChart {
                     periods: periods.clone(),
                     series: vec![series("Ingresos", INCOME, |p| p.income), series("Gastos", EXPENSE, |p| p.expense)],
@@ -80,7 +80,7 @@ fn Detail(currency: Currency, points: Vec<TrendPoint>, active: Option<Period>, o
             }
             Card {
                 div { class: "monthly-trends__card-head",
-                    h3 { class: "monthly-trends__card-title", "Ahorro por mes" }
+                    h3 { class: "card__title", "Ahorro por mes" }
                     if let Some(rate) = stats.savings_rate {
                         span { class: "monthly-trends__card-hint", "Tasa de ahorro {rate}%" }
                     }

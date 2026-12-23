@@ -3,7 +3,7 @@
 
 use super::{capitalize, pen, visit, SOL};
 use crate::ui::files::copy;
-use crate::ui::kit::{cx, parse_amount, Button, Checkbox, DateField, Drawer, Segmented, SelectField, TextField, Variant};
+use crate::ui::kit::{cx, parse_amount, Button, Checkbox, DateField, Drawer, Icon, Segmented, SelectField, TextField, Variant, EXTERNAL};
 use crate::ui::pickers::CategoryChips;
 use crate::ui::state::{use_app, MovementsQuery, Range, Route};
 use caudal_core::dates::{lima_date, lima_noon};
@@ -71,9 +71,9 @@ fn ReceiptRow(receipt: Receipt, owed: bool) -> Element {
         ..Default::default()
     };
     let (link, hint) = if r.movement_created {
-        ("Creado →", "Caudal registró el ingreso por el neto del recibo")
+        ("Creado", "Caudal registró el ingreso por el neto del recibo")
     } else {
-        ("Vinculado →", "Ya tenías este ingreso registrado: el recibo quedó vinculado a él")
+        ("Vinculado", "Ya tenías este ingreso registrado: el recibo quedó vinculado a él")
     };
     rsx! {
         tr { class: cx(&[("table__muted", r.cancelled)]),
@@ -95,21 +95,19 @@ fn ReceiptRow(receipt: Receipt, owed: bool) -> Element {
             }
             td {
                 if r.movement_id.is_some() && !r.cancelled {
-                    button {
-                        r#type: "button",
-                        class: "taxes__link-button",
+                    Button {
+                        variant: Variant::Link,
                         title: "{hint}. Ver en Movimientos",
-                        aria_label: "Ver en Movimientos el ingreso de {r.serie_numero}",
+                        label: "Ver en Movimientos el ingreso de {r.serie_numero}",
                         onclick: move |_| app.go(Route::Movements(query.clone())),
                         "{link}"
                     }
                 } else if owed {
-                    button {
-                        r#type: "button",
-                        class: "taxes__link-button",
-                        aria_label: "Ver en Por cobrar {r.serie_numero}",
+                    Button {
+                        variant: Variant::Link,
+                        label: "Ver en Por cobrar {r.serie_numero}",
                         onclick: move |_| app.go(Route::Receivables),
-                        "Por cobrar →"
+                        "Por cobrar"
                     }
                 } else {
                     span { class: "taxes__quiet", "—" }
@@ -162,20 +160,17 @@ pub fn Drafts(drafts: Vec<Draft>, onemit: EventHandler<Draft>) -> Element {
                                     td { class: "table__right taxes__amount", "{pen(d.net_amount)}" }
                                     td { class: "table__right",
                                         span { class: "taxes__draft-actions",
-                                            button {
-                                                r#type: "button",
-                                                class: "button__btn button__primary taxes__row-button",
-                                                aria_label: "Emitir el recibo de {d.client_name}",
+                                            Button {
+                                                label: "Emitir el recibo de {d.client_name}",
                                                 onclick: {
                                                     let d = d.clone();
                                                     move |_| onemit.call(d.clone())
                                                 },
                                                 "Emitir"
                                             }
-                                            button {
-                                                r#type: "button",
-                                                class: "taxes__link-button",
-                                                aria_label: "Descartar el recibo de {d.client_name}",
+                                            Button {
+                                                variant: Variant::Link,
+                                                label: "Descartar el recibo de {d.client_name}",
                                                 onclick: move |_| {
                                                     let id = d.id.clone();
                                                     app.ask(
@@ -245,7 +240,7 @@ fn EmitSteps(draft: Draft, later: &'static str, onclose: EventHandler<()>) -> El
     };
     rsx! {
         div { class: "emit-sunat-button__actions",
-            Button { onclick: move |_| visit(app, SOL), "Abrir SOL ↗" }
+            Button { onclick: move |_| visit(app, SOL), "Abrir SOL" Icon { d: EXTERNAL } }
             Button { variant: Variant::Secondary, onclick: move |_| copy(app, &all), "Copiar todo" }
         }
         dl { class: "emit-sunat-button__data",
@@ -253,10 +248,9 @@ fn EmitSteps(draft: Draft, later: &'static str, onclose: EventHandler<()>) -> El
                 div { key: "{name}", class: "emit-sunat-button__row",
                     dt { "{name}" }
                     dd { "{value}" }
-                    button {
-                        r#type: "button",
-                        class: "taxes__link-button",
-                        aria_label: "Copiar {name}",
+                    Button {
+                        variant: Variant::Link,
+                        label: "Copiar {name}",
                         onclick: move |_| copy(app, &value),
                         "Copiar"
                     }

@@ -124,7 +124,7 @@ pub fn Import(onclose: EventHandler<()>) -> Element {
                 ol { class: "taxes__steps",
                     li {
                         "Entra a SOL y {steps}. "
-                        button { r#type: "button", class: "taxes__link-button taxes__external", onclick: move |_| visit(app, SOL), "Abrir SOL" }
+                        Button { variant: Variant::Link, onclick: move |_| visit(app, SOL), "Abrir SOL" }
                     }
                     li { "Selecciona la tabla completa, con sus títulos, y cópiala." }
                     li { "Pégala aquí. Si tiene varias páginas, repite con cada una: nada se duplica." }

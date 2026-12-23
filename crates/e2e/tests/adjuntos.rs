@@ -93,7 +93,7 @@ fn un_ingreso_que_aun_no_pagan_pasa_a_por_cobrar() {
     open_detail(&mut app, "Talleres Norte SAC").dont_see("no sustenta una deducción");
     app.click("Aún no me pagan → pasar a Por cobrar").see("deja de contar hasta que registres el cobro");
     app.see("Sus comprobantes se quitan y se borran a los 30 días.").fill("¿Cuándo te pagan?", &due.to_string()).click("Pasar a Por cobrar");
-    app.see("El ingreso pasó a Por cobrar").see("Por cobrar (1)").click("Ver").see("Faltan S/ 800.00");
+    app.see("El ingreso pasó a Por cobrar").see("Por cobrar 1").click("Ver").see("Faltan S/ 800.00");
     let db = app.db();
     assert!(all(&db).is_empty());
     assert_eq!(receivables::list(&db).unwrap()[0].next_due_on, Some(due));
@@ -123,16 +123,16 @@ fn el_alta_dice_cuanto_apartar_y_guarda_lo_que_aun_no_pagan() {
     app.see("Apartar: Diezmo S/ 100.00 · Ahorro S/ 50.00").see("Etiquetas").click("Todavía no");
     app.see("Cuando te paguen, aparta: Diezmo S/ 100.00").dont_see("Etiquetas").click("Guardar").see("Escribe quién te debe");
     app.fill("¿Quién te debe?", "Lucía Ramos Vega").fill("Descripción", "Clases").click("US$").click("Guardar");
-    app.see("Guardado en Por cobrar").see("Por cobrar (1)").click("Ver").see("Faltan US$ 1,000.00").see("Clases");
+    app.see("Guardado en Por cobrar").see("Por cobrar 1").click("Ver").see("Faltan US$ 1,000.00").see("Clases");
     let db = app.db();
     assert!(all(&db).is_empty());
     let r = receivables::list(&db).unwrap().remove(0);
     assert_eq!((r.currency, r.total, r.next_due_on), (Currency::Usd, Cents(100_000), Some(db.today())));
 
     // Si ya pagaron, es un ingreso y el mes muestra sus apartados.
-    app.click("Todos").click("+ Nuevo movimiento").click("Ingreso").fill("Monto", "500").click("Guardar");
-    app.see("Movimiento guardado").see("Apartados de").see("Faltan S/ 50.00");
-    app.fill("Buscar por comercio o descripción", "nada").dont_see("Apartados de");
+    app.go("movimientos").click("+ Nuevo movimiento").click("Ingreso").fill("Monto", "500").click("Guardar");
+    app.see("Movimiento guardado").see("Falta apartar S/ 75.00");
+    app.fill("Buscar por comercio o descripción", "nada").dont_see("Falta apartar");
 }
 
 #[test]
@@ -143,6 +143,6 @@ fn exporta_el_estado_de_cuenta_en_pdf() {
     };
     let mut app = App::open_with(seed, &[("CAUDAL_E2E_SAVE_DIR", out.path().to_str().unwrap())]);
     let file = out.path().join(format!("estado-de-cuenta-{}.pdf", Period::of_date(app.db().today())));
-    app.go("movimientos").click("Exportar PDF").see("Guardado en");
+    app.go("movimientos").click("Exportar").click("Exportar PDF").see("Guardado en");
     assert!(std::fs::read(file).unwrap().starts_with(b"%PDF-"));
 }

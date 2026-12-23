@@ -1,8 +1,9 @@
+use super::detail::ask_delete;
 use super::{apply_bulk, recategorize};
-use crate::ui::kit::{cx, provider_color, Badge, Button, Choice, ChoiceList, Popover, Variant, ACCENT};
+use crate::ui::kit::{cx, provider_color, Badge, Button, Choice, ChoiceList, MenuRow, Popover, Variant, ACCENT};
 use crate::ui::pickers::{category_choices, color_of, name_of, RuleOffer};
-use crate::ui::state::use_app;
-use caudal_core::dates::{lima_date, relative_date, short_date};
+use crate::ui::state::{use_app, App};
+use caudal_core::dates::{lima_date, relative_date};
 use caudal_core::models::{Category, ExclusionReason, Movement, MovementKind};
 use caudal_core::money::{format_money, Cents, Currency};
 use caudal_core::services::movements::Bulk;
@@ -45,16 +46,30 @@ fn excluded_label(m: &Movement) -> Option<&'static str> {
     })
 }
 
-/// Lista agrupada por día. Con el foco en una fila: flechas o j/k para moverse,
-/// Enter abre, x selecciona, c cambia la categoría, e no contabiliza, r revisa.
-/// Dónde se abre el panel de categorías si no hubo un clic del ratón.
+/// Dónde se abre un panel si no hubo un clic del ratón.
 const NO_POINTER: (f64, f64) = (420.0, 220.0);
 
+/// Marca como revisados.
+fn review(app: App, ids: &[String]) {
+    apply_bulk(app, ids, &Bulk { reviewed: Some(true), ..Default::default() }, "Marcado como revisado");
+}
+
+/// Saca de los reportes, o vuelve a contar.
+fn exclude(app: App, ids: &[String], excluded: bool) {
+    let text = if excluded { "Ya no cuenta en los reportes" } else { "Vuelve a contar en los reportes" };
+    apply_bulk(app, ids, &Bulk { excluded: Some(excluded), ..Default::default() }, text);
+}
+
+/// Lista agrupada por día. Con el foco en una fila: flechas o j/k para moverse,
+/// Enter abre, x selecciona, c cambia la categoría, e no contabiliza, r revisa.
+/// El botón derecho ofrece lo mismo.
 #[component]
 pub fn Table(
     items: Vec<Movement>,
     categories: Vec<Category>,
     selected: Signal<HashSet<String>>,
+    /// El que está en el panel de detalle.
+    opened: Option<String>,
     offer: Signal<Option<RuleOffer>>,
     empty: String,
     onopen: EventHandler<String>,
@@ -62,6 +77,7 @@ pub fn Table(
     let app = use_app();
     let today = app.read(|db| Ok(db.today()))?;
     let mut picking = use_signal(|| None::<(Movement, (f64, f64))>);
+    let mut menu = use_signal(|| None::<(Movement, (f64, f64))>);
     let mut days: Vec<(NaiveDate, Vec<Movement>)> = vec![];
     for m in &items {
         let day = lima_date(m.occurred_at);
@@ -79,68 +95,83 @@ pub fn Table(
         }
     };
     rsx! {
-        div { class: "data-table__frame",
-            div { class: "data-table__scroll",
-                table { class: "data-table__table data-table__selectable data-table__grouped",
-                    thead {
-                        tr {
-                            th { class: "data-table__check-cell", style: "width:40px",
-                                input {
-                                    r#type: "checkbox",
-                                    class: "data-table__checkbox",
-                                    aria_label: "Seleccionar todos los de la lista",
-                                    checked: all_on,
-                                    onchange: move |e| set_many(ids.clone(), e.checked()),
-                                }
-                            }
-                            th { class: "data-table__date-header", style: "width:110px", "Fecha" }
-                            th { "Comercio" }
-                            th { style: "width:180px", "Categoría" }
-                            th { style: "width:130px", "Origen" }
-                            th { class: "data-table__amount-header", style: "width:150px", "Monto" }
+        table { class: cx(&[("data-table__table", true), ("data-table__picking", !selected.read().is_empty())]),
+            colgroup {
+                col { class: "data-table__col-check" }
+                col {}
+                col { class: "data-table__col-category" }
+                col { class: "data-table__col-origin" }
+                col { class: "data-table__col-amount" }
+            }
+            thead {
+                tr {
+                    th { class: "data-table__check-cell",
+                        input {
+                            r#type: "checkbox",
+                            class: "data-table__checkbox",
+                            aria_label: "Seleccionar todos los de la lista",
+                            checked: all_on,
+                            onchange: move |e| set_many(ids.clone(), e.checked()),
                         }
                     }
-                    if items.is_empty() {
-                        tbody { tr { class: "data-table__empty-row", td { colspan: 6, "{empty}" } } }
-                    }
-                    for (day, list) in days {
-                        {
-                            let day_ids: Vec<String> = list.iter().map(|m| m.id.clone()).collect();
-                            let on = day_ids.iter().all(|id| selected.read().contains(id));
-                            let label = relative_date(day, today);
-                            let totals = day_totals(&list);
-                            rsx! {
-                                tbody { key: "{day}",
-                                    tr { class: "data-table__group-row",
-                                        th { scope: "colgroup", colspan: 6,
-                                            div { class: "data-table__group-inner",
-                                                input {
-                                                    r#type: "checkbox",
-                                                    class: "data-table__checkbox",
-                                                    aria_label: "Seleccionar los movimientos de {label}",
-                                                    checked: on,
-                                                    onchange: move |e| set_many(day_ids.clone(), e.checked()),
-                                                }
-                                                span { class: "data-table__group-label", "{label}" }
-                                                span { class: "data-table__group-summary", "{totals}" }
-                                            }
-                                        }
+                    th { "Comercio" }
+                    th { "Categoría" }
+                    th { class: "data-table__origin", "Origen" }
+                    th { class: "data-table__amount-header", "Monto" }
+                }
+            }
+            if items.is_empty() {
+                tbody { tr { class: "data-table__empty-row", td { colspan: 5, "{empty}" } } }
+            }
+            for (day, list) in days {
+                {
+                    let day_ids: Vec<String> = list.iter().map(|m| m.id.clone()).collect();
+                    let on = day_ids.iter().all(|id| selected.read().contains(id));
+                    let label = relative_date(day, today);
+                    let totals = day_totals(&list);
+                    rsx! {
+                        tbody { key: "{day}",
+                            tr { class: "data-table__group-row",
+                                th {
+                                    input {
+                                        r#type: "checkbox",
+                                        class: "data-table__checkbox",
+                                        aria_label: "Seleccionar los movimientos de {label}",
+                                        checked: on,
+                                        onchange: move |e| set_many(day_ids.clone(), e.checked()),
                                     }
-                                    for m in list {
-                                        Row {
-                                            key: "{m.id}",
-                                            selected,
-                                            category: name_of(&categories, m.category_id.as_deref()),
-                                            color: color_of(&categories, m.category_id.as_deref()),
-                                            movement: m,
-                                            onopen,
-                                            onpick: move |v| picking.set(Some(v)),
-                                        }
-                                    }
+                                }
+                                th { scope: "colgroup", colspan: 2, "{label}" }
+                                th { colspan: 2, "{totals}" }
+                            }
+                            for m in list {
+                                Row {
+                                    key: "{m.id}",
+                                    selected,
+                                    open: opened.as_deref() == Some(m.id.as_str()),
+                                    // Con el detalle abierto, moverse por la lista lo cambia.
+                                    follow: opened.is_some(),
+                                    category: name_of(&categories, m.category_id.as_deref()),
+                                    color: color_of(&categories, m.category_id.as_deref()),
+                                    movement: m,
+                                    onopen,
+                                    onpick: move |v| picking.set(Some(v)),
+                                    onmenu: move |v| menu.set(Some(v)),
                                 }
                             }
                         }
                     }
+                }
+            }
+        }
+        if let Some((movement, at)) = menu() {
+            Popover { at, room: (236, 210), label: "Acciones", onclose: move |()| menu.set(None),
+                RowMenu {
+                    movement,
+                    selected,
+                    onopen,
+                    onpick: move |m| picking.set(Some((m, at))),
+                    ondone: move |()| menu.set(None),
                 }
             }
         }
@@ -162,14 +193,60 @@ pub fn Table(
     }
 }
 
+/// Lo que ofrece el botón derecho sobre una fila. Si la fila es parte de lo
+/// elegido, vale para todo lo elegido.
+#[component]
+fn RowMenu(
+    movement: Movement,
+    selected: Signal<HashSet<String>>,
+    onopen: EventHandler<String>,
+    onpick: EventHandler<Movement>,
+    ondone: EventHandler<()>,
+) -> Element {
+    let app = use_app();
+    let id = movement.id.clone();
+    let excluded = movement.excluded;
+    let ids: Vec<String> = match selected.peek() {
+        s if s.contains(&id) => s.iter().cloned().collect(),
+        _ => vec![id.clone()],
+    };
+    let several = ids.len() > 1;
+    let suffix = if several { format!(" ({})", ids.len()) } else { String::new() };
+    let (reviewed, toggled, picked, removed, marked) = (ids.clone(), ids, movement.clone(), movement, id.clone());
+    let mut selected = selected;
+    rsx! {
+        div { class: "menu__list", role: "menu",
+            MenuRow { label: "Abrir", keys: "Intro", onclick: move |()| { ondone.call(()); onopen.call(id.clone()); } }
+            MenuRow { label: "Cambiar categoría…", keys: "C", disabled: several, onclick: move |()| { ondone.call(()); onpick.call(picked.clone()); } }
+            div { class: "menu__sep", role: "separator" }
+            MenuRow { label: "Marcar como revisado{suffix}", keys: "R", onclick: move |()| { ondone.call(()); review(app, &reviewed); } }
+            MenuRow {
+                label: if excluded { "Volver a contar{suffix}" } else { "No contabilizar{suffix}" },
+                keys: "E",
+                onclick: move |()| { ondone.call(()); exclude(app, &toggled, !excluded); },
+            }
+            MenuRow {
+                label: "Seleccionar",
+                keys: "X",
+                onclick: move |()| { ondone.call(()); selected.write().insert(marked.clone()); },
+            }
+            div { class: "menu__sep", role: "separator" }
+            MenuRow { label: "Eliminar…", disabled: several, onclick: move |()| { ondone.call(()); ask_delete(app, &removed, None); } }
+        }
+    }
+}
+
 #[component]
 fn Row(
     movement: Movement,
     category: String,
     color: &'static str,
     selected: Signal<HashSet<String>>,
+    open: bool,
+    follow: bool,
     onopen: EventHandler<String>,
     onpick: EventHandler<(Movement, (f64, f64))>,
+    onmenu: EventHandler<(Movement, (f64, f64))>,
 ) -> Element {
     let app = use_app();
     let m = movement;
@@ -199,33 +276,37 @@ fn Row(
             if s.is_empty() { vec![id.clone()] } else { s.iter().cloned().collect() }
         }
     };
-    let (open_id, pick_row, key_row) = (m.id.clone(), m.clone(), m.clone());
+    let (open_id, focus_id, pick_row, key_row, menu_row) = (m.id.clone(), m.id.clone(), m.clone(), m.clone(), m.clone());
     rsx! {
         tr {
             id: "fila-{m.id}",
-            class: cx(&[("data-table__clickable", true), ("data-table__muted", m.excluded), ("data-table__selected", on)]),
+            class: cx(&[("data-table__clickable", true), ("data-table__muted", m.excluded), ("data-table__selected", on), ("data-table__open", open)]),
             aria_selected: on,
+            aria_current: open,
             tabindex: "0",
             onclick: move |_| onopen.call(open_id.clone()),
+            // Con algo a medio escribir, moverse por la lista no lo toca.
+            onfocus: move |_| if follow && !*app.unsaved.peek() { onopen.call(focus_id.clone()) },
+            oncontextmenu: move |e| {
+                e.prevent_default();
+                let at = e.client_coordinates();
+                onmenu.call((menu_row.clone(), (at.x, at.y)));
+            },
             onkeydown: move |e| {
                 let key = e.key().to_string();
                 if e.modifiers().meta() || e.modifiers().ctrl() || e.modifiers().alt() {
                     return;
                 }
                 match key.as_str() {
+                    // Una vez lo abre; otra, pasa a editarlo.
+                    "Enter" if open => { document::eval("document.querySelector('.inspector__body input')?.select()"); }
                     "Enter" => onopen.call(key_row.id.clone()),
                     "ArrowDown" | "j" => focus_row(&key_row.id, 1),
                     "ArrowUp" | "k" => focus_row(&key_row.id, -1),
                     "x" | " " => toggle(),
                     "c" => onpick.call((key_row.clone(), NO_POINTER)),
-                    "r" => {
-                        apply_bulk(app, &targets(), &Bulk { reviewed: Some(true), ..Default::default() }, "Marcado como revisado");
-                    }
-                    "e" => {
-                        let excluded = !key_row.excluded;
-                        let text = if excluded { "Ya no cuenta en los reportes" } else { "Vuelve a contar en los reportes" };
-                        apply_bulk(app, &targets(), &Bulk { excluded: Some(excluded), ..Default::default() }, text);
-                    }
+                    "r" => review(app, &targets()),
+                    "e" => exclude(app, &targets(), !key_row.excluded),
                     _ => return,
                 }
                 e.prevent_default();
@@ -239,18 +320,13 @@ fn Row(
                     onchange: move |_| check(),
                 }
             }
-            td { class: "data-table__date", "{short_date(lima_date(m.occurred_at))}" }
-            td { class: "data-table__merchant",
-                "{title}"
+            td { title: "{title}",
+                span { class: "data-table__merchant-text", "{title}" }
+                for t in m.tags.iter() {
+                    span { key: "{t.id}", class: "data-table__tag-chip", "{t.name}" }
+                }
                 if let Some(label) = excluded_label(&m) {
                     span { class: "data-table__muted-tag", "{label}" }
-                }
-                if !m.tags.is_empty() {
-                    span { class: "data-table__tag-list",
-                        for t in m.tags.iter() {
-                            span { key: "{t.id}", class: "data-table__tag-chip", "{t.name}" }
-                        }
-                    }
                 }
             }
             td { onkeydown: move |e| e.stop_propagation(),
@@ -269,7 +345,7 @@ fn Row(
                     Badge { label: category.clone(), color }
                 }
             }
-            td {
+            td { class: "data-table__origin",
                 match origin {
                     Some((label, color)) => rsx! {
                         span { class: "data-table__provider",
@@ -280,11 +356,11 @@ fn Row(
                     None => rsx! { span { class: "data-table__empty-cell", "—" } },
                 }
             }
-            td { class: if m.kind == MovementKind::Income { "data-table__amount data-table__income" } else { "data-table__amount data-table__expense" },
-                "{sign}{format_money(m.currency, m.amount)}"
+            td { class: cx(&[("data-table__amount", true), ("data-table__income", m.kind == MovementKind::Income)]),
                 if let Some((rate, pen)) = in_pen {
-                    span { class: "data-table__amount-sub", "≈ {format_money(Currency::Pen, pen)} · TC {rate.short()}" }
+                    span { class: "data-table__amount-sub", "≈ {format_money(Currency::Pen, pen)} · TC {rate.short()} " }
                 }
+                span { class: "data-table__amount-value", "{sign}{format_money(m.currency, m.amount)}" }
             }
         }
     }

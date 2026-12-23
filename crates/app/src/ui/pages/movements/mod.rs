@@ -11,38 +11,20 @@ mod table;
 pub use add::AddMovement;
 pub use detail::MovementDetail;
 
-use super::dashboard::allocations::AllocationsSummary;
+use super::dashboard::allocations::AllocationsNote;
 use crate::ui::files;
-use crate::ui::kit::{Button, ColumnChart, MonthNav, Series, Tabs, Variant, CRITICAL, GOOD};
-use crate::ui::pickers::{offer_rule, MonthSummary, RuleOffer, RuleOfferBar};
-use crate::ui::state::{use_app, App, MovementsQuery, Range, Route};
-use caudal_core::dates::{short_date, Period};
+use crate::ui::kit::{Button, Chevron, ColumnChart, MenuRow, PeriodNav, Popover, Screen, SearchField, Series, Variant, CRITICAL, GOOD};
+use crate::ui::pickers::{offer_rule, RuleOffer, RuleOfferBar};
+use crate::ui::state::{use_app, use_command, App, Command, MovementsQuery, Range, Route};
+use caudal_core::dates::Period;
 use caudal_core::models::{Movement, MovementKind};
 use caudal_core::money::{format_money, Cents, Currency};
 use caudal_core::services::movements::{self, Bulk, Filter};
-use caudal_core::services::{categories, exclusion, export, receivables, repeated, reports, statement_pdf, tags};
+use caudal_core::services::{categories, exclusion, export, reports, statement_pdf, tags};
 use dioxus::prelude::*;
 use std::collections::HashSet;
 
 const PAGE: usize = 60;
-
-/// Pestañas de la familia Movimientos.
-#[component]
-pub fn MovementsTabs(active: Route) -> Element {
-    let app = use_app();
-    let pending = app.read(repeated::waiting)?;
-    let owed = app.read(receivables::list_open)?.len();
-    let counted = |label: &str, n: usize| if n > 0 { format!("{label} ({n})") } else { label.to_owned() };
-    let items = vec![
-        (Route::Movements(MovementsQuery::default()), "Todos".to_owned()),
-        (Route::Review, counted("Por revisar", pending)),
-        (Route::Receivables, counted("Por cobrar", owed)),
-        (Route::People, "Personas".into()),
-    ];
-    rsx! {
-        Tabs { label: "Movimientos", items, active, onselect: move |r| app.go(r) }
-    }
-}
 
 pub fn filter_of(q: &MovementsQuery, current: Period) -> Filter {
     let mut f = match q.range.unwrap_or(Range::Month(current)) {
@@ -100,7 +82,8 @@ pub fn Movements(query: MovementsQuery) -> Element {
     let mut shown = use_signal(|| PAGE);
     let mut selected = use_signal(HashSet::<String>::new);
     let mut open = use_signal(|| None::<String>);
-    let mut adding = use_signal(|| false);
+    let mut adding = app.adding;
+    let mut exporting = use_signal(|| false);
     let offer = use_signal(|| None::<RuleOffer>);
 
     // Con otros filtros es otra lista: ni la selección ni la página siguen valiendo.
@@ -157,84 +140,110 @@ pub fn Movements(query: MovementsQuery) -> Element {
         Range::All => String::new(),
     };
     let show_month = set.clone();
-    let back_to_month = set.clone();
-    let clear_month = set.clone();
-    let pick_month = set.clone();
-    let (pdf_filter, pdf_period) = (filter.clone(), file_period.clone());
-    let export_filter = filter.clone();
+    let pick_range = set.clone();
+    let pick_month = set;
+    let search = {
+        let query = query.clone();
+        move |text: String| app.go(Route::Movements(MovementsQuery { search: text, ..query.clone() }))
+    };
+    let nothing = items.is_empty();
+
+    // Las dos exportaciones llevan lo filtrado, se vea o no en la lista.
+    let save_csv = {
+        let (filter, name) = (filter.clone(), format!("movimientos{file_period}.csv"));
+        move || {
+            let (filter, name) = (filter.clone(), name.clone());
+            spawn(async move {
+                if let Some(csv) = app.peek(|db| export::movements_csv(db, &filter)) {
+                    files::save(app, &name, csv.into_bytes()).await;
+                }
+            });
+        }
+    };
+    let save_pdf = {
+        let (filter, name) = (filter.clone(), format!("estado-de-cuenta{file_period}.pdf"));
+        move || {
+            let (filter, name) = (filter.clone(), name.clone());
+            spawn(async move {
+                let pdf = app.peek(|db| {
+                    let owner = exclusion::own_names(db)?.into_iter().next();
+                    statement_pdf::export(db, &filter, owner.as_deref())
+                });
+                if let Some(pdf) = pdf {
+                    files::save(app, &name, pdf).await;
+                }
+            });
+        }
+    };
+    let (menu_csv, menu_pdf) = (save_csv.clone(), save_pdf.clone());
+    use_command(move |c| match c {
+        Command::NewMovement => adding.set(Some(default_date)),
+        Command::ExportCsv if !nothing => menu_csv(),
+        Command::ExportPdf if !nothing => menu_pdf(),
+        _ => {}
+    });
+    let opened = detail.as_ref().map(|m| m.id.clone());
+    let picking = !picked.is_empty();
 
     rsx! {
-        div { class: "movements__page",
-            div { class: "movements__page-head",
-                h1 { "Movimientos" }
-                div { class: "movements__page-head-actions",
-                    match range {
-                        Range::Days(from, to) => rsx! {
-                            div { class: "movements__custom-range",
-                                span { class: "movements__custom-range-label", "{short_date(from)} – {short_date(to)}" }
-                                button { r#type: "button", class: "movements__custom-range-back", onclick: move |_| back_to_month(Range::Month(current)), "Este mes" }
-                            }
-                        },
-                        Range::All => rsx! {
-                            div { class: "movements__custom-range",
-                                span { class: "movements__custom-range-label", "Todos los meses" }
-                                button { r#type: "button", class: "movements__custom-range-back", onclick: move |_| back_to_month(Range::Month(current)), "Este mes" }
-                            }
-                        },
-                        Range::Month(period) => rsx! {
-                            MonthNav { period, current, onchange: move |p| show_month(Range::Month(p)) }
-                        },
-                    }
-                    Button {
-                        variant: Variant::Secondary,
-                        disabled: items.is_empty(),
-                        onclick: move |_| {
-                            let (filter, name) = (pdf_filter.clone(), format!("estado-de-cuenta{pdf_period}.pdf"));
-                            async move {
-                                let pdf = app.peek(|db| {
-                                    let owner = exclusion::own_names(db)?.into_iter().next();
-                                    statement_pdf::export(db, &filter, owner.as_deref())
-                                });
-                                if let Some(pdf) = pdf {
-                                    files::save(app, &name, pdf).await;
-                                }
-                            }
-                        },
-                        "Exportar PDF"
-                    }
-                    Button {
-                        variant: Variant::Secondary,
-                        disabled: items.is_empty(),
-                        onclick: move |_| {
-                            let (filter, name) = (export_filter.clone(), format!("movimientos{file_period}.csv"));
-                            async move {
-                                if let Some(csv) = app.peek(|db| export::movements_csv(db, &filter)) {
-                                    files::save(app, &name, csv.into_bytes()).await;
-                                }
-                            }
-                        },
-                        "Exportar CSV"
-                    }
-                    Button { onclick: move |_| adding.set(true), "+ Nuevo movimiento" }
+        Screen {
+            title: "Movimientos",
+            flush: true,
+            tools: rsx! {
+                PeriodNav { month, current, onchange: move |p| show_month(Range::Month(p)),
+                    filters::RangePicker { range, onchange: pick_range }
                 }
-            }
-            MovementsTabs { active: Route::Movements(MovementsQuery::default()) }
-            if range != Range::All {
-                button { r#type: "button", class: "movements__clear-month", onclick: move |_| clear_month(Range::All), "Ver todos los meses" }
-            }
-            filters::Filters { query: query.clone(), range, categories: all_categories.clone(), tags: all_tags.clone() }
-            // Los apartados son del mes entero: con filtros no hablarían de lo que se ve.
-            Totals { filter: filter.clone(), month: month.filter(|_| !narrowed) }
+            },
+            actions: rsx! {
+                div { id: "buscar-movimientos", class: "screen__search",
+                    SearchField { label: "Buscar por comercio o descripción", value: query.search.clone(), oninput: search }
+                }
+                span { class: "popover__anchor",
+                    Button { variant: Variant::Secondary, disabled: nothing, onclick: move |_| exporting.toggle(), "Exportar" Chevron {} }
+                    if exporting() {
+                        Popover { label: "Exportar", align_end: true, onclose: move |()| exporting.set(false),
+                            div { class: "menu__list", role: "menu",
+                                MenuRow { label: "Exportar CSV", onclick: move |()| { exporting.set(false); save_csv(); } }
+                                MenuRow { label: "Exportar PDF", onclick: move |()| { exporting.set(false); save_pdf(); } }
+                            }
+                        }
+                    }
+                }
+                Button { onclick: move |_| adding.set(Some(default_date)), "+ Nuevo movimiento" }
+            },
+            strip: rsx! {
+                filters::Filters { query: query.clone(), categories: all_categories.clone(), tags: all_tags.clone() }
+            },
+            inspector: rsx! {
+                if let Some(movement) = detail {
+                    MovementDetail { key: "{movement.id}", movement, offer, onclose: move |()| open.set(None) }
+                }
+            },
+            footer: rsx! {
+                if offer.read().is_some() {
+                    div { class: "movements__offer-dock", RuleOfferBar { offer } }
+                }
+                if picking {
+                    table::BulkBar { picked, categories: all_categories.clone(), tags: all_tags, oncancel: move |()| selected.set(HashSet::new()) }
+                } else {
+                    Totals { filter, month: month.filter(|_| !narrowed) }
+                }
+            },
             if narrowed {
-                Trend { query: query.clone(), active: month, end: month.unwrap_or(current), onpick: move |p| pick_month(Range::Month(p)) }
+                Trend { query, active: month, end: month.unwrap_or(current), onpick: move |p| pick_month(Range::Month(p)) }
             }
             table::Table {
                 items,
-                categories: all_categories.clone(),
+                categories: all_categories,
                 selected,
+                opened,
                 offer,
                 empty,
-                onopen: move |id| open.set(Some(id)),
+                onopen: move |id: String| {
+                    if open.peek().as_deref() != Some(id.as_str()) {
+                        app.leave_unsaved(move || open.set(Some(id.clone())));
+                    }
+                },
             }
             if more {
                 div {
@@ -243,18 +252,6 @@ pub fn Movements(query: MovementsQuery) -> Element {
                     Button { variant: Variant::Secondary, onclick: move |_| shown += PAGE, "Cargar más" }
                 }
             }
-            if !picked.is_empty() {
-                table::BulkBar { picked, categories: all_categories, tags: all_tags, oncancel: move |_| selected.set(HashSet::new()) }
-            }
-            if offer.read().is_some() {
-                div { class: "movements__offer-dock", RuleOfferBar { offer } }
-            }
-        }
-        if let Some(movement) = detail {
-            MovementDetail { key: "{movement.id}", movement, offer, onclose: move |_| open.set(None) }
-        }
-        if adding() {
-            AddMovement { date: default_date, onclose: move |_| adding.set(false) }
         }
     }
 }
@@ -262,25 +259,47 @@ pub fn Movements(query: MovementsQuery) -> Element {
 /// Lo que suma todo lo filtrado, se vea o no. Va aparte para no volver a sumar
 /// cada vez que se abre o se marca una fila.
 #[component]
-fn Totals(filter: Filter, month: Option<Period>) -> Element {
+fn Totals(
+    filter: Filter,
+    /// El mes, si la lista lo muestra entero.
+    month: Option<Period>,
+) -> Element {
     let app = use_app();
+    let count = app.read(|db| movements::count(db, &filter))?;
     let summary = app.read(|db| reports::summary(db, &filter))?;
-    if summary.currencies.is_empty() {
-        return rsx! {};
-    }
     let many = summary.currencies.len() > 1;
     rsx! {
-        div { class: "movements__summary-list",
-            for (i, (currency, s)) in summary.currencies.into_iter().enumerate() {
-                MonthSummary {
-                    key: "{currency.code()}",
-                    currency,
-                    income: s.income.total,
-                    expense: s.expense.total,
-                    secondary: i > 0,
-                    show_currency: many,
-                    if let (0, Some(period)) = (i, month) {
-                        AllocationsSummary { period, currency }
+        footer { class: "screen__foot", aria_label: "Totales de la lista",
+            span { if count == 1 { "1 movimiento" } else { "{count} movimientos" } }
+            for (currency, s) in summary.currencies {
+                {
+                    let balance = s.net();
+                    let good = balance.0 >= 0;
+                    let sign = if good { "+" } else { "−" };
+                    let label = if good { "Te quedó" } else { "Gastaste de más" };
+                    rsx! {
+                        div { key: "{currency.code()}", class: "movements__totals",
+                            if many {
+                                span { class: "movements__currency", "{currency.code()}" }
+                            }
+                            dl {
+                                div { class: "movements__total",
+                                    dt { "Entró" }
+                                    dd { "{format_money(currency, s.income.total)}" }
+                                }
+                                div { class: "movements__total",
+                                    dt { "Salió" }
+                                    dd { "{format_money(currency, s.expense.total)}" }
+                                }
+                                div { class: "movements__total",
+                                    dt { "{label}" }
+                                    dd { class: if good { "movements__good" } else { "movements__bad" }, "{sign}{format_money(currency, balance.abs())}" }
+                                }
+                            }
+                            if let Some(period) = month {
+                                AllocationsNote { period, currency }
+                            }
+                        }
                     }
                 }
             }
@@ -328,7 +347,7 @@ fn Trend(query: MovementsQuery, active: Option<Period>, end: Period, onpick: Eve
                 strong { "Últimos 12 meses" }
                 ": {flow} promedio {format_money(currency, average)} al mes · {end.label()} {format_money(currency, last)}"
             }
-            ColumnChart { periods, series, currency, height: 96, active, onselect: onpick }
+            ColumnChart { periods, series, currency, height: 64, active, onselect: onpick }
         }
     }
 }

@@ -1,9 +1,9 @@
 //! Deducción adicional de 3 UIT: cuánto se lleva en el año y qué comercios y
 //! categorías cuentan. Siempre es un estimado: solo suma lo que el usuario marcó.
 
-use super::taxes::{round_pen, TaxTabs, YearChips};
-use crate::ui::kit::{cx, parse_amount, Button, Card, TextField, Variant};
-use crate::ui::state::{use_app, App, Route};
+use super::taxes::round_pen;
+use crate::ui::kit::{cx, parse_amount, Button, Card, Screen, TextField, Variant, YearPicker};
+use crate::ui::state::{use_app, App};
 use caudal_core::models::{DeductionConcept, MovementKind};
 use caudal_core::money::{format_money, Cents, Currency};
 use caudal_core::services::deductions::{self, AnsweredMerchant, Candidate, ConceptProgress, Summary, CONCEPT_RULES};
@@ -75,7 +75,7 @@ fn ConceptSelect(
 pub fn Deductions() -> Element {
     let app = use_app();
     let this_year = app.read(|db| Ok(db.today().year()))?;
-    let year = use_signal(|| this_year);
+    let mut year = use_signal(|| this_year);
     let closed = year() < this_year;
     let summary = app.read(|db| deductions::summary(db, year()))?;
     let found = app.read(|db| deductions::candidates(db, year()))?;
@@ -85,13 +85,10 @@ pub fn Deductions() -> Element {
         "Aquí ves cuánto llevas acumulado mientras todavía puedes hacer algo al respecto.".to_owned()
     };
     rsx! {
-        div { class: "deductions__page",
-            div { class: "deductions__page-head", h1 { "Impuestos" } }
-            TaxTabs { active: Route::Deductions }
-            p { class: "deductions__lead",
-                "Si tienes ingresos de 4ta o 5ta categoría, ciertos gastos personales descuentan hasta 3 UIT del monto sobre el que SUNAT calcula tu impuesto: menos base, menos impuesto por pagar en tu declaración anual. {at_stake}"
-            }
-            YearChips { year, this_year }
+        Screen {
+            title: "Deducción 3 UIT",
+            lead: "Si tienes ingresos de 4ta o 5ta categoría, ciertos gastos personales descuentan hasta 3 UIT del monto sobre el que SUNAT calcula tu impuesto: menos base, menos impuesto por pagar en tu declaración anual. {at_stake}",
+            tools: rsx! { YearPicker { newest: this_year, value: year(), onchange: move |y| year.set(y) } },
             Progress { key: "{year}", summary: summary.clone(), closed }
             // Sin DNI en la boleta, nada de lo de arriba cuenta.
             if !closed {
@@ -159,11 +156,10 @@ fn Progress(summary: Summary, closed: bool) -> Element {
                                 if d.pending_merchants > 0 {
                                     if d.pending_merchants == 1 { "Hay 1 comercio por revisar" } else { "Hay {d.pending_merchants} comercios por revisar" }
                                     ": responde y el total se actualiza al instante, también hacia atrás. "
-                                    button {
-                                        r#type: "button",
-                                        class: "deductions__link-btn",
+                                    Button {
+                                        variant: Variant::Link,
                                         onclick: move |_| { document::eval("document.getElementById('comercios')?.scrollIntoView({ behavior: 'smooth' })"); },
-                                        "Revisar comercios ↓"
+                                        "Revisar comercios"
                                     }
                                 } else {
                                     "Marca abajo qué comercios o categorías cuentan."
@@ -277,9 +273,8 @@ fn Pending(candidates: Vec<Candidate>, auto_excluded: usize) -> Element {
                 }
             }
             div {
-                button {
-                    r#type: "button",
-                    class: "deductions__link-btn",
+                Button {
+                    variant: Variant::Link,
                     onclick: move |_| {
                         let merchants = merchants.clone();
                         app.ask(
@@ -323,18 +318,15 @@ fn CandidateRow(candidate: Candidate) -> Element {
             td {
                 span { class: "deductions__answer-cell",
                     if let Some(s) = c.suggested {
-                        button {
-                            r#type: "button",
-                            class: "button__btn button__primary deductions__answer",
-                            aria_label: "{c.merchant}: sí, es {short_label(s)}",
+                        Button {
+                            label: "{c.merchant}: sí, es {short_label(s)}",
                             onclick: move |_| answer(app, yes.clone(), Some(s), None),
                             "Sí, es {short_label(s)}"
                         }
                     }
-                    button {
-                        r#type: "button",
-                        class: "button__btn button__secondary deductions__answer",
-                        aria_label: "{c.merchant} no cuenta",
+                    Button {
+                        variant: Variant::Secondary,
+                        label: "{c.merchant} no cuenta",
                         onclick: move |_| answer(app, no.clone(), None, None),
                         "No cuenta"
                     }

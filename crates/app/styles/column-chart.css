@@ -59,12 +59,12 @@
 }
 
 button.column-chart__clickable {
-  cursor: pointer;
+  cursor: default;
 }
 
 button.column-chart__clickable:hover,
 .column-chart__active {
-  background: var(--color-background);
+  background: var(--color-hover);
 }
 
 button.column-chart__clickable:focus-visible {

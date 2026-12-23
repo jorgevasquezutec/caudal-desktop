@@ -1,8 +1,7 @@
 .insights__headline {
-  margin: 0 0 var(--spacing-md);
-  font-size: var(--font-size-subtitle);
-  font-weight: var(--font-weight-subtitle);
-  color: var(--color-primary-ink);
+  margin-bottom: var(--spacing-md);
+  color: var(--color-secondary-ink);
+  text-wrap: pretty;
 }
 
 .insights__hint {
@@ -11,23 +10,10 @@
   color: var(--color-muted-ink);
 }
 
-.insights__card-title {
-  margin: 0 0 var(--spacing-sm);
-  font-size: var(--font-size-subtitle);
-  font-weight: var(--font-weight-subtitle);
-  color: var(--color-primary-ink);
-}
-
-.insights__pair-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  gap: var(--spacing-xl);
-}
-
 .insights__pace-svg {
   display: block;
   width: 100%;
-  height: 168px;
+  height: 132px;
   overflow: visible;
 }
 
@@ -97,36 +83,24 @@
 
 .insights__rows {
   list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
+  margin: 0 calc(-1 * var(--spacing-sm));
 }
 
 .insights__row-button {
-  appearance: none;
-  background: none;
-  border: none;
   width: 100%;
-  padding: var(--spacing-sm) 0;
-  font-family: var(--font-family);
-  text-align: left;
-  cursor: pointer;
-  color: inherit;
-  border-radius: var(--radius-sm);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  padding: 5px var(--spacing-sm);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  text-align: left;
 }
 
-.insights__row-button:hover .insights__row-name {
-  text-decoration: underline;
-}
-
-.insights__row-button:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+.insights__row-button:hover {
+  background: var(--color-hover);
 }
 
 .insights__row-top {
@@ -169,7 +143,7 @@
 
 .insights__track {
   display: block;
-  height: 6px;
+  height: 4px;
   border-radius: var(--radius-sm);
   background: var(--color-border);
   overflow: hidden;
@@ -198,7 +172,7 @@
 }
 
 .insights__flow-clickable {
-  cursor: pointer;
+  cursor: default;
 }
 
 .insights__flow-clickable:hover .insights__flow-band,

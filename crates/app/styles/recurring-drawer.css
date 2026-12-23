@@ -38,8 +38,8 @@
   margin: 0;
   padding: var(--spacing-sm) var(--spacing-md);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--color-status-warning) 22%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-status-warning) 55%, transparent);
+  background: color-mix(in srgb, var(--color-cat-3) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-cat-3) 45%, transparent);
   color: var(--color-primary-ink);
   font-size: var(--font-size-caption);
   line-height: 1.4;

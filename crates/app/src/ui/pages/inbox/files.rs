@@ -119,7 +119,7 @@ pub fn Files() -> Element {
                     p { class: "gmail__summary-notice", role: "status",
                         {done_text(sum)}
                         " Lo nuevo queda en "
-                        button { r#type: "button", class: "asistente__link", onclick: move |_| app.go(Route::Review), "Por revisar" }
+                        Button { variant: Variant::Link, onclick: move |_| app.go(Route::Review), "Por revisar" }
                         ", para que decidas si un ingreso es tuyo o un reembolso."
                     }
                 }
@@ -229,8 +229,8 @@ fn Password() -> Element {
             div { class: "gmail__dni-configured-row",
                 p { class: "gmail__dni-configured", "Clave de los PDF guardada" }
                 div { class: "gmail__actions",
-                    button { r#type: "button", class: "asistente__link", onclick: move |_| editing.set(true), "Cambiar la clave" }
-                    button { r#type: "button", class: "gmail__disconnect-btn", onclick: move |_| save(String::new()), "Borrar la clave" }
+                    Button { variant: Variant::Link, onclick: move |_| editing.set(true), "Cambiar la clave" }
+                    Button { variant: Variant::DangerLink, onclick: move |_| save(String::new()), "Borrar la clave" }
                 }
             }
         };

@@ -96,10 +96,9 @@ pub fn RucLine(ruc: Option<String>, ask: bool) -> Element {
     rsx! {
         p { class: "taxes__profile-line",
             if let Some(ruc) = ruc { "RUC {ruc}" } else { "Sin RUC: no podemos calcular tus fechas de vencimiento" }
-            button {
-                r#type: "button",
-                class: "taxes__link-button",
-                aria_label: if has_ruc { "Cambiar RUC" } else { "Agregar mi RUC" },
+            Button {
+                variant: Variant::Link,
+                label: if has_ruc { "Cambiar RUC" } else { "Agregar mi RUC" },
                 onclick: move |_| {
                     value.set(current.clone());
                     error.set(None);
@@ -148,10 +147,9 @@ pub fn SuspensionLine(year: i32, granted_on: Option<NaiveDate>, today: NaiveDate
     rsx! {
         p { class: "taxes__profile-line",
             "{text}"
-            button {
-                r#type: "button",
-                class: "taxes__link-button",
-                aria_label: "{edit} de suspensión",
+            Button {
+                variant: Variant::Link,
+                label: "{edit} de suspensión",
                 onclick: move |_| {
                     value.set(granted_on);
                     error.set(None);
@@ -160,10 +158,9 @@ pub fn SuspensionLine(year: i32, granted_on: Option<NaiveDate>, today: NaiveDate
                 "{edit}"
             }
             if granted_on.is_some() {
-                button {
-                    r#type: "button",
-                    class: "taxes__link-button",
-                    aria_label: "Quitar suspensión",
+                Button {
+                    variant: Variant::Link,
+                    label: "Quitar suspensión",
                     onclick: move |_| {
                         app.ask(
                             "¿Quitar la suspensión?",

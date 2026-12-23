@@ -1,145 +1,103 @@
-.personas__lead {
-  font-size: var(--font-size-body);
-  color: var(--color-secondary-ink);
-  max-width: 640px;
-  margin: 0;
-  line-height: 1.5;
-}
-
-.personas__controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--spacing-md);
-}
-
-.personas__search {
-  flex: 1 1 240px;
-  max-width: 360px;
-}
-
-.personas__also-as {
-  display: block;
-  font-size: var(--font-size-caption);
-  color: var(--color-muted-ink);
-  overflow-wrap: anywhere;
-}
-
 .personas__headline {
   font-size: var(--font-size-title);
   font-weight: var(--font-weight-title);
-  color: var(--color-primary-ink);
-  line-height: 1.3;
-  margin: 0 0 var(--spacing-lg);
-  font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
 }
 
 .personas__columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--spacing-lg);
   align-items: start;
-}
-
-.personas__section {
-  display: flex;
-  flex-direction: column;
   gap: var(--spacing-md);
-  min-width: 0;
-}
-
-.personas__section-title {
-  font-size: var(--font-size-subtitle);
-  font-weight: var(--font-weight-title);
-  color: var(--color-primary-ink);
-  margin: 0;
 }
 
 .personas__section-hint {
+  margin-top: calc(-1 * var(--spacing-sm));
   font-size: var(--font-size-caption);
   color: var(--color-secondary-ink);
-  margin: 0;
 }
 
 .personas__empty {
+  padding: var(--spacing-md) 0;
   color: var(--color-secondary-ink);
-  margin: 0;
 }
 
 .personas__list {
-  display: flex;
-  flex-direction: column;
   list-style: none;
-  margin: 0;
-  padding: 0;
+  margin: var(--spacing-sm) calc(-1 * var(--spacing-sm)) 0;
 }
 
-.personas__item {
+.personas__item + .personas__item {
   border-top: 1px solid var(--color-border);
 }
 
-.personas__item:first-child {
-  border-top: 0;
-}
-
 .personas__item-button {
+  width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  width: 100%;
-  padding: var(--spacing-md) 0;
-  border: 0;
+  gap: 4px;
+  padding: var(--spacing-sm);
+  border: none;
+  border-radius: var(--radius-sm);
   background: none;
-  font: inherit;
   color: inherit;
+  font-size: inherit;
   text-align: left;
-  cursor: pointer;
 }
 
-.personas__item-button:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm, 6px);
+.personas__item-button:hover {
+  background: var(--color-hover);
 }
 
 .personas__item-top {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
   gap: var(--spacing-md);
 }
 
 .personas__name {
   flex: 1;
-  font-weight: var(--font-weight-button);
-  color: var(--color-primary-ink);
   min-width: 45%;
+  font-weight: var(--font-weight-button);
   overflow-wrap: anywhere;
 }
 
 .personas__total {
   text-align: right;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-primary-ink);
 }
 
-.personas__track {
+.personas__chevron {
+  flex: none;
+  align-self: center;
+  width: 12px;
+  height: 12px;
+  color: var(--color-muted-ink);
+  transition: transform 0.15s ease-out;
+}
+
+.personas__chevron-open {
+  transform: rotate(180deg);
+}
+
+.personas__track,
+.personas__month-track {
   display: block;
-  height: 6px;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--color-border) 60%, transparent);
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-pressed);
   overflow: hidden;
 }
 
-.personas__bar {
+.personas__bar,
+.personas__month-bar {
   display: block;
   height: 100%;
-  border-radius: 3px;
-  background: var(--color-accent);
+  border-radius: 2px;
+  background: var(--color-accent-fill);
 }
 
 .personas__bar-income {
-  background: var(--color-status-good, var(--color-accent));
+  background: var(--color-good);
 }
 
 .personas__meta {
@@ -147,175 +105,75 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--spacing-sm);
+  gap: 2px var(--spacing-md);
   font-size: var(--font-size-caption);
   color: var(--color-secondary-ink);
 }
 
-.personas__cat {
-  padding: 1px 8px;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--color-accent) 6%, var(--color-surface));
-  color: var(--color-secondary-ink);
+.personas__tags {
+  display: inline-flex;
+  gap: var(--spacing-md);
+}
+
+.personas__owed {
+  color: var(--color-accent);
+  font-weight: var(--font-weight-button);
+}
+
+.personas__also-as {
+  font-size: var(--font-size-caption);
+  color: var(--color-muted-ink);
+  overflow-wrap: anywhere;
+}
+
+.personas__foot {
+  padding: 0 var(--spacing-sm) var(--spacing-sm);
+}
+
+.personas__foot .button__link,
+.personas__detail .button__link {
+  font-size: var(--font-size-caption);
 }
 
 .personas__detail {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-sm);
-  padding: 0 0 var(--spacing-md);
-}
-
-.personas__range {
-  margin: 0;
+  margin: 0 var(--spacing-sm) var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--color-background);
+  border-radius: var(--radius-md);
   font-size: var(--font-size-caption);
   color: var(--color-secondary-ink);
-  line-height: 1.4;
-  overflow-wrap: anywhere;
 }
 
-.personas__months {
+.personas__months,
+.personas__alias-list {
+  list-style: none;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
 }
 
 .personas__month-row {
   display: grid;
   grid-template-columns: 110px minmax(0, 1fr) 90px;
   align-items: center;
-  gap: var(--spacing-sm);
-  font-size: var(--font-size-caption);
-  color: var(--color-secondary-ink);
-}
-
-.personas__month-track {
-  display: block;
-  height: 4px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--color-border) 60%, transparent);
-  overflow: hidden;
-}
-
-.personas__month-bar {
-  display: block;
-  height: 100%;
-  background: color-mix(in srgb, var(--color-accent) 70%, var(--color-surface));
+  gap: var(--spacing-md);
 }
 
 .personas__month-value {
   text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.personas__link,
-.personas__more {
-  align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-button);
-  color: var(--color-accent);
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.personas__link:hover,
-.personas__more:hover {
-  text-decoration: underline;
-}
-
-.personas__chevron {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  align-self: center;
-  color: var(--color-secondary-ink);
-  transition: transform 0.15s ease;
-}
-
-.personas__chevron-open {
-  transform: rotate(180deg);
-}
-
-.personas__tags {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--spacing-xs);
-}
-
-.personas__owed {
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--color-accent) 40%, var(--color-border));
-  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
-  color: var(--color-primary-ink);
-  font-variant-numeric: tabular-nums;
-}
-
-.personas__foot {
-  display: flex;
-  justify-content: flex-end;
-  padding: 0 0 var(--spacing-sm);
-  margin-top: calc(-1 * var(--spacing-xs));
-}
-
-.personas__alias-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
 }
 
 .personas__alias-row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--spacing-md);
-  font-size: var(--font-size-caption);
-  color: var(--color-secondary-ink);
 }
 
 .personas__alias-name {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.personas__detail-actions {
-  display: flex;
-  gap: var(--spacing-md);
-}
-
-.personas__action {
-  flex: none;
-  padding: var(--spacing-xs) 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-button);
-  color: var(--color-secondary-ink);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-
-.personas__action:hover {
-  color: var(--color-primary-ink);
-}
-
-.personas__action:focus-visible,
-.personas__link:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm, 6px);
 }

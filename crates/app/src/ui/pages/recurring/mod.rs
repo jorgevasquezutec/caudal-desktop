@@ -3,7 +3,7 @@
 mod drawer;
 
 use super::rules::{plural, visible_rows, EmptyRow, ResultCount, ShowMore, SEARCH_FROM};
-use crate::ui::kit::{cx, Badge, Button, SearchField};
+use crate::ui::kit::{cx, Badge, Button, Screen, SearchField, Variant};
 use crate::ui::pickers::{color_of, name_of};
 use crate::ui::state::use_app;
 use caudal_core::dates::Period;
@@ -82,27 +82,28 @@ pub fn Recurring() -> Element {
         rows.push((r, next, category));
     }
     rsx! {
-        div { class: "recurring__page",
-            div { class: "recurring__page-head",
-                h1 { "Recurrentes" }
-                Button { onclick: move |_| editing.set(Some(None)), "+ Nuevo recurrente" }
-            }
-            p { class: "recurring__lead",
-                "Configura un ingreso o gasto que se repite cada mes (sueldo, alquiler…). Se genera solo en su día de pago, hasta que lo finalices."
-            }
-            if !totals.is_empty() {
-                p { class: "recurring__totals", "{totals}" }
-            }
-            if total > SEARCH_FROM {
-                SearchField {
-                    label: "Buscar por descripción o categoría",
-                    value: query(),
-                    oninput: move |v| {
-                        query.set(v);
-                        expanded.set(false);
-                    },
+        Screen {
+            title: "Recurrentes",
+            lead: "Configura un ingreso o gasto que se repite cada mes (sueldo, alquiler…). Se genera solo en su día de pago, hasta que lo finalices.",
+            flush: true,
+            actions: rsx! {
+                if total > SEARCH_FROM {
+                    SearchField {
+                        label: "Buscar por descripción o categoría",
+                        value: query(),
+                        oninput: move |v| {
+                            query.set(v);
+                            expanded.set(false);
+                        },
+                    }
                 }
-            }
+                Button { onclick: move |_| editing.set(Some(None)), "+ Nuevo recurrente" }
+            },
+            footer: rsx! {
+                if !totals.is_empty() {
+                    footer { class: "screen__foot", "{totals}" }
+                }
+            },
             ResultCount { query: query(), count: matches }
             div { class: "table__frame",
                 div { class: "table__scroll",
@@ -186,24 +187,22 @@ fn Row(
                 }
             }
             td { class: "recurring__nowrap",
-                "{since}"
+                "{since} "
                 span { class: "recurring__generated", "{generated}" }
             }
             td { span { class: badge, "{status}" } }
             td {
                 div { class: "recurring__row-actions",
                     if !r.ended {
-                        button {
-                            r#type: "button",
-                            class: "recurring__link",
-                            aria_label: "Editar {title}",
+                        Button {
+                            variant: Variant::Link,
+                            label: "Editar {title}",
                             onclick: move |_| onedit.call(edit.clone()),
                             "Editar"
                         }
-                        button {
-                            r#type: "button",
-                            class: "recurring__link",
-                            aria_label: "Finalizar {title}",
+                        Button {
+                            variant: Variant::Link,
+                            label: "Finalizar {title}",
                             onclick: move |_| {
                                 let id = end_id.clone();
                                 app.ask(
@@ -220,10 +219,9 @@ fn Row(
                             "Finalizar"
                         }
                     }
-                    button {
-                        r#type: "button",
-                        class: "recurring__delete-link",
-                        aria_label: "Eliminar {title}",
+                    Button {
+                        variant: Variant::DangerLink,
+                        label: "Eliminar {title}",
                         onclick: move |_| {
                             let id = delete_id.clone();
                             app.ask(

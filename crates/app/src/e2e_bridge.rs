@@ -1,7 +1,9 @@
 //! Puente para las pruebas e2e. Por un socket Unix recibe una orden por línea:
 //! un texto JSON es JavaScript que se evalúa en la ventana real, y
-//! `{"snapshot": "/ruta.tiff"}` guarda una captura. WKWebView no ofrece
-//! WebDriver en macOS, así que esta es la forma de probar la app de verdad.
+//! `{"snapshot": "/ruta.tiff"}` guarda una captura, `{"menu": "nuevo"}` elige
+//! una entrada del menú y `{"size": [1000, 700]}` cambia el tamaño de la ventana.
+//! WKWebView no ofrece WebDriver en macOS, así que esta es la forma de probar la
+//! app de verdad.
 
 use dioxus::prelude::*;
 use serde_json::{json, Value};
@@ -14,6 +16,31 @@ pub fn fix_clock(db: caudal_core::Db) -> caudal_core::Db {
         Some(now) => db.with_clock(move || now),
         None => db,
     }
+}
+
+/// La última entrada del menú que eligió una prueba, numerada para poder repetirla.
+static CHOSEN: GlobalSignal<(u32, String)> = Signal::global(Default::default);
+
+/// Lo que elige una prueba hace lo mismo que un clic en el menú.
+pub fn use_menu(mut choose: impl FnMut(&str) + 'static) {
+    use_effect(move || {
+        let (n, id) = CHOSEN();
+        if n > 0 {
+            choose(&id);
+        }
+    });
+}
+
+fn act(order: &Value) -> Option<()> {
+    if let Some(id) = order.get("menu") {
+        let mut chosen = CHOSEN.write();
+        *chosen = (chosen.0 + 1, id.as_str()?.to_owned());
+        return Some(());
+    }
+    let size = order.get("size")?;
+    let size = dioxus::desktop::LogicalSize::new(size[0].as_f64()?, size[1].as_f64()?);
+    dioxus::desktop::window().set_inner_size(size);
+    Some(())
 }
 
 type Request = (Value, oneshot::Sender<Value>);
@@ -29,7 +56,7 @@ pub fn use_bridge() {
             let result = match (&order, order.get("snapshot").and_then(Value::as_str)) {
                 (Value::String(js), _) => evaluate(js).await,
                 (_, Some(path)) => snapshot(path).await.map(|()| Value::Null),
-                _ => Err("orden desconocida".to_owned()),
+                _ => act(&order).map(|()| Value::Null).ok_or_else(|| "orden desconocida".to_owned()),
             };
             let _ = reply.send(match result {
                 Ok(v) => json!({ "ok": v }),

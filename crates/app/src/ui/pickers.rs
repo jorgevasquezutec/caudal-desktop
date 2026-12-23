@@ -1,10 +1,9 @@
 //! Piezas que conocen los datos: elegir categoría y etiquetas, el resumen del
 //! mes y la oferta de crear una regla. Las comparten varias pantallas.
 
-use crate::ui::kit::{category_color, cx, use_uid, Chip, Choice};
+use crate::ui::kit::{category_color, cx, use_uid, Button, Chip, Choice, Variant};
 use crate::ui::state::{use_app, App};
 use caudal_core::models::{Category, Movement, MovementKind, Tag};
-use caudal_core::money::{format_money, Cents, Currency};
 use caudal_core::services::{categories, rules, tags};
 use dioxus::prelude::*;
 use std::time::Duration;
@@ -178,65 +177,10 @@ fn NewName(open_label: String, field_label: String, oncreate: Callback<String, R
                 },
             }
             button { r#type: "button", class: "tag-picker__save", disabled: text.trim().is_empty(), onclick: move |_| submit(), "Crear" }
-            button { r#type: "button", class: "tag-picker__cancel", onclick: move |_| close(), "Cancelar" }
+            Button { variant: Variant::Link, onclick: move |_| close(), "Cancelar" }
         }
         if let Some(e) = error() {
             p { class: "tag-picker__error", role: "alert", "{e}" }
-        }
-    }
-}
-
-/// Entró, salió y lo que quedó. `children` va debajo (los apartados del mes).
-#[component]
-pub fn MonthSummary(
-    currency: Currency,
-    income: Cents,
-    expense: Cents,
-    /// Moneda que acompaña a la principal: se muestra más chica.
-    #[props(default)]
-    secondary: bool,
-    #[props(default)] show_currency: bool,
-    #[props(default)] note: Option<String>,
-    children: Element,
-) -> Element {
-    let balance = income - expense;
-    let good = balance.0 >= 0;
-    let label = match (secondary, good) {
-        (true, _) => "Saldo",
-        (false, true) => "Te quedó",
-        (false, false) => "Gastaste de más",
-    };
-    let sign = if good { "+" } else { "−" };
-    rsx! {
-        div { class: cx(&[("month-summary__panel", true), ("month-summary__secondary", secondary)]),
-            if show_currency {
-                span { class: "month-summary__currency-tag", "{currency.code()}" }
-            }
-            dl { class: "month-summary__figures",
-                div { class: "month-summary__figure",
-                    dt { class: "month-summary__label", "Entró" }
-                    dd { class: "month-summary__amount month-summary__income", "{format_money(currency, income)}" }
-                }
-                div { class: "month-summary__figure",
-                    dt { class: "month-summary__label", "Salió" }
-                    dd { class: "month-summary__amount", "{format_money(currency, expense)}" }
-                }
-                div { class: "month-summary__figure month-summary__result",
-                    dt { class: "month-summary__label", "{label}" }
-                    dd {
-                        class: cx(&[
-                            ("month-summary__amount month-summary__balance", true),
-                            ("month-summary__income", !secondary && good),
-                            ("month-summary__negative", !secondary && !good),
-                        ]),
-                        "{sign}{format_money(currency, balance.abs())}"
-                    }
-                    if let Some(n) = note {
-                        dd { class: "month-summary__note", "{n}" }
-                    }
-                }
-            }
-            {children}
         }
     }
 }
@@ -309,9 +253,7 @@ pub fn RuleOfferBar(offer: Signal<Option<RuleOffer>>) -> Element {
                         }
                     }
                     div { class: "rule-offer__actions",
-                        button {
-                            r#type: "button",
-                            class: "rule-offer__primary",
+                        Button {
                             onclick: move |_| {
                                 let ids = tag_ids.take();
                                 let made = app.write(|db| rules::from_movement(db, &movement_id, &category_id, &ids));
@@ -327,7 +269,7 @@ pub fn RuleOfferBar(offer: Signal<Option<RuleOffer>>) -> Element {
                             },
                             "Sí, crear regla"
                         }
-                        button { r#type: "button", class: "rule-offer__secondary", onclick: move |_| offer.set(None), "No" }
+                        Button { variant: Variant::Secondary, onclick: move |_| offer.set(None), "No" }
                     }
                 },
                 RuleOffer::Done { rule_id, updated } => rsx! {
@@ -335,16 +277,15 @@ pub fn RuleOfferBar(offer: Signal<Option<RuleOffer>>) -> Element {
                         if updated.len() == 1 { "Regla creada: 1 movimiento actualizado" } else { "Regla creada: {updated.len()} movimientos actualizados" }
                     }
                     div { class: "rule-offer__actions",
-                        button {
-                            r#type: "button",
-                            class: "rule-offer__link",
+                        Button {
+                            variant: Variant::Link,
                             onclick: move |_| {
                                 app.write(|db| rules::undo(db, &rule_id, &updated));
                                 offer.set(None);
                             },
                             "Deshacer"
                         }
-                        button { r#type: "button", class: "rule-offer__link", aria_label: "Cerrar aviso", onclick: move |_| offer.set(None), "Cerrar" }
+                        Button { variant: Variant::Link, label: "Cerrar aviso", onclick: move |_| offer.set(None), "Cerrar" }
                     }
                 },
             }

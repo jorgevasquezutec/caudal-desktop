@@ -1,8 +1,8 @@
 //! Los apartados del mes, dentro del panel de totales: cuánto va de cada uno y
 //! qué falta. Es una nota al mes: si no hay ninguno, no se dibuja nada.
 
-use crate::ui::kit::ProgressBar;
-use crate::ui::state::{use_app, Route};
+use crate::ui::kit::{Button, ProgressBar, Variant};
+use crate::ui::state::{use_app, App, Route};
 use caudal_core::dates::{Period, MONTHS};
 use caudal_core::money::{format_money, Cents, Currency};
 use caudal_core::services::allocations::{self, Totals};
@@ -28,11 +28,10 @@ fn year_note(t: &Totals, currency: Currency) -> Option<String> {
     })
 }
 
-#[component]
-pub fn AllocationsSummary(period: Period, currency: Currency) -> Element {
-    let app = use_app();
-    let rows: Vec<(String, String, Totals)> = app
-        .read(|db| allocations::summary(db, period.year, false))?
+/// Id, nombre y cómo va cada apartado que tenga algo que decir del mes.
+fn of_month(app: App, period: Period, currency: Currency) -> caudal_core::Result<Vec<(String, String, Totals)>> {
+    let year = app.read(|db| allocations::summary(db, period.year, false))?;
+    let rows = year
         .into_iter()
         .filter(|y| y.allocation.percent.0 > 0)
         .filter_map(|y| {
@@ -40,8 +39,30 @@ pub fn AllocationsSummary(period: Period, currency: Currency) -> Element {
             let totals = month.by_currency.get(&currency).copied()?;
             let quiet = totals.due == Cents::ZERO && totals.paid == Cents::ZERO && totals.balance == Cents::ZERO;
             (!quiet).then_some((y.allocation.id, y.allocation.name, totals))
-        })
-        .collect();
+        });
+    Ok(rows.collect())
+}
+
+/// Lo mismo en una línea, para el pie de Movimientos.
+#[component]
+pub fn AllocationsNote(period: Period, currency: Currency) -> Element {
+    let app = use_app();
+    let rows = of_month(app, period, currency)?;
+    if rows.is_empty() {
+        return rsx! {};
+    }
+    let missing: Cents = rows.iter().map(|(_, _, t)| t.pending).filter(|p| p.is_positive()).sum();
+    rsx! {
+        Button { variant: Variant::Link, onclick: move |_| app.go(Route::Allocations),
+            if missing.is_positive() { "Falta apartar {format_money(currency, missing)}" } else { "Apartados al día" }
+        }
+    }
+}
+
+#[component]
+pub fn AllocationsSummary(period: Period, currency: Currency) -> Element {
+    let app = use_app();
+    let rows = of_month(app, period, currency)?;
     if rows.is_empty() {
         return rsx! {};
     }
@@ -49,7 +70,7 @@ pub fn AllocationsSummary(period: Period, currency: Currency) -> Element {
         section { class: "allocations-summary__block", aria_labelledby: "apartados-mes",
             div { class: "allocations-summary__head",
                 h3 { id: "apartados-mes", class: "allocations-summary__title", "Apartados de {MONTHS[period.month as usize - 1]}" }
-                button { r#type: "button", class: "allocations-summary__link", onclick: move |_| app.go(Route::Allocations), "Ver apartados" }
+                Button { variant: Variant::Link, onclick: move |_| app.go(Route::Allocations), "Ver apartados" }
             }
             ul { class: "allocations-summary__rows",
                 for (id, name, t) in rows {

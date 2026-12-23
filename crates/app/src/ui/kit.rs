@@ -1,6 +1,7 @@
 //! Piezas comunes de la interfaz. Los estilos están en `styles/<pieza>.css`.
 
-use crate::ui::state::use_app;
+use crate::ui::state::{use_app, use_command, Command};
+use crate::ui::window::Grip;
 use caudal_core::dates::{Period, MONTHS};
 use caudal_core::money::{Cents, Currency, FxRate};
 use caudal_core::text::fold;
@@ -21,13 +22,21 @@ pub fn use_uid(prefix: &'static str) -> String {
 
 // Colores -------------------------------------------------------------------
 
-const PALETTE: [&str; 8] = ["#2a78d6", "#008300", "#e87ba4", "#eda100", "#1baf7a", "#eb6834", "#4a3aa7", "#e34948"];
-const PALETTE_TEXT: [&str; 8] =
-    ["#2975d1", "#008300", "#ad5c7a", "#9e6b00", "#15855d", "#c0552a", "#4a3aa7", "#d04342"];
-pub const NEUTRAL: &str = "#76746f";
-pub const GOOD: &str = "#0ca30c";
-pub const CRITICAL: &str = "#d03b3b";
-pub const ACCENT: &str = "#a85639";
+// Los valores están en `_base.css`: cambian con el modo claro u oscuro.
+const PALETTE: [&str; 8] = [
+    "var(--color-cat-0)",
+    "var(--color-cat-1)",
+    "var(--color-cat-2)",
+    "var(--color-cat-3)",
+    "var(--color-cat-4)",
+    "var(--color-cat-5)",
+    "var(--color-cat-6)",
+    "var(--color-cat-7)",
+];
+pub const NEUTRAL: &str = "var(--color-neutral)";
+pub const GOOD: &str = "var(--color-good)";
+pub const CRITICAL: &str = "var(--color-critical)";
+pub const ACCENT: &str = "var(--color-accent)";
 
 /// Color de la categoría en la posición `i` de `categories::list`.
 pub fn category_color(i: usize) -> &'static str {
@@ -45,11 +54,6 @@ pub fn provider_color(name: &str) -> &'static str {
     }
 }
 
-/// Versión del color que se lee como texto sobre fondo claro (contraste AA).
-fn text_color(color: &str) -> &str {
-    PALETTE.iter().position(|c| *c == color).map_or(color, |i| PALETTE_TEXT[i])
-}
-
 // Botones y etiquetas ---------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -58,6 +62,10 @@ pub enum Variant {
     Primary,
     Secondary,
     Danger,
+    /// Solo texto, dentro del contenido.
+    Link,
+    /// Lo mismo, para lo que quita o borra.
+    DangerLink,
 }
 
 #[component]
@@ -69,6 +77,15 @@ pub fn Button(
     #[props(default)]
     submit: bool,
     #[props(default)] id: Option<String>,
+    /// Nombre para lectores de pantalla, cuando el texto solo no alcanza.
+    #[props(default)]
+    label: Option<String>,
+    /// Si muestra u oculta algo: si ahora se ve.
+    #[props(default)]
+    expanded: Option<bool>,
+    /// Lo que explica al pasar encima.
+    #[props(default)]
+    title: Option<String>,
     #[props(default)] onclick: Option<EventHandler<MouseEvent>>,
     children: Element,
 ) -> Element {
@@ -76,6 +93,8 @@ pub fn Button(
         Variant::Primary => "button__btn button__primary",
         Variant::Secondary => "button__btn button__secondary",
         Variant::Danger => "button__btn button__danger",
+        Variant::Link => "button__btn button__link",
+        Variant::DangerLink => "button__btn button__link button__link-danger",
     };
     rsx! {
         button {
@@ -84,6 +103,9 @@ pub fn Button(
             r#type: if submit { "submit" } else { "button" },
             disabled: disabled || loading,
             aria_busy: loading,
+            aria_label: label,
+            aria_expanded: expanded,
+            title,
             onclick: move |e| {
                 if let Some(h) = &onclick {
                     h.call(e);
@@ -98,11 +120,63 @@ pub fn Button(
     }
 }
 
+/// Una categoría: su color y su nombre.
 #[component]
 pub fn Badge(label: String, color: String) -> Element {
-    let text = text_color(&color);
     rsx! {
-        span { class: "badge__badge", style: "background:{color}1a;border-color:{color};color:{text}", "{label}" }
+        span { class: "badge__badge",
+            span { class: "badge__dot", style: "background:{color}" }
+            span { class: "badge__text", "{label}" }
+        }
+    }
+}
+
+const CROSS: &str = "M5 5l10 10M15 5L5 15";
+/// Flecha que sale de un recuadro: abre el navegador.
+pub const EXTERNAL: &str = "M8 5H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-3M11 4h5v5M16 4l-7 7";
+
+#[component]
+pub fn Icon(d: &'static str) -> Element {
+    rsx! {
+        svg {
+            view_box: "0 0 20 20",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.6",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            "aria-hidden": "true",
+            path { d }
+        }
+    }
+}
+
+/// La equis que cierra o quita algo.
+#[component]
+pub fn Cross() -> Element {
+    rsx! { Icon { d: CROSS } }
+}
+
+/// Botón de solo ícono; `label` es su nombre y lo que se lee al pasar encima.
+#[component]
+pub fn IconButton(
+    label: String,
+    d: &'static str,
+    #[props(default)] disabled: bool,
+    #[props(default)] pressed: Option<bool>,
+    onclick: EventHandler<()>,
+) -> Element {
+    rsx! {
+        button {
+            r#type: "button",
+            class: "icon-button__button",
+            aria_label: "{label}",
+            aria_pressed: pressed,
+            title: "{label}",
+            disabled,
+            onclick: move |_| onclick.call(()),
+            Icon { d }
+        }
     }
 }
 
@@ -114,7 +188,7 @@ pub fn Chip(
     #[props(default)] color: Option<String>,
     onclick: EventHandler<()>,
 ) -> Element {
-    let style = color.filter(|_| active).map(|c| format!("background:{c};border-color:{c}"));
+    let style = color.filter(|_| active).map(|c| format!("--chip:{c}"));
     rsx! {
         button {
             r#type: "button",
@@ -132,27 +206,114 @@ pub fn Card(#[props(default)] class: String, #[props(default)] title: Option<Str
     rsx! {
         section { class: "card__card {class}",
             if let Some(t) = title {
-                h2 { class: "drawer__title", style: "margin-bottom:var(--spacing-md)", "{t}" }
+                h2 { class: "card__title", "{t}" }
             }
             {children}
         }
     }
 }
 
-// Página ------------------------------------------------------------------------
+// Pantalla ------------------------------------------------------------------------
 
-/// Encabezado de cada pantalla; `children` son sus botones.
+pub const SIDEBAR: &str = "ui.sidebar_collapsed";
+
+/// El esqueleto de toda pantalla: una barra fija con el título y los controles, el
+/// contenido que se desplaza debajo, un panel al costado y un pie.
 #[component]
-pub fn PageHead(title: String, #[props(default)] lead: Option<String>, children: Element) -> Element {
+pub fn Screen(
+    title: String,
+    /// Para qué sirve, encima del contenido.
+    #[props(default)]
+    lead: Option<String>,
+    /// Qué se está mirando (mes, año): junto al título.
+    #[props(default = VNode::empty())]
+    tools: Element,
+    /// Qué se puede hacer: a la derecha.
+    #[props(default = VNode::empty())]
+    actions: Element,
+    /// Filtros, en una segunda fila.
+    #[props(default = VNode::empty())]
+    strip: Element,
+    /// El detalle de lo elegido (`Inspector`).
+    #[props(default = VNode::empty())]
+    inspector: Element,
+    /// Lo que queda fijo abajo.
+    #[props(default = VNode::empty())]
+    footer: Element,
+    /// El contenido llega a los bordes: listas y tablas.
+    #[props(default)]
+    flush: bool,
+    /// Textos y formularios, que no ganan nada con todo el ancho.
+    #[props(default)]
+    narrow: bool,
+    children: Element,
+) -> Element {
+    let app = use_app();
+    let collapsed = app.read(|db| db.setting(SIDEBAR)).ok().flatten() == Some(true);
     rsx! {
-        header { class: "page__head",
-            div {
-                h1 { class: "page__title", "{title}" }
-                if let Some(text) = lead {
-                    p { class: "page__lead", "{text}" }
+        div { class: "screen__screen",
+            header { class: "screen__bar",
+                Grip {}
+                IconButton {
+                    label: if collapsed { "Expandir menú" } else { "Contraer menú" },
+                    d: "M3.5 4.5h13a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM7.5 4.5v11",
+                    pressed: collapsed,
+                    onclick: move |()| {
+                        app.write(|db| db.set_setting(SIDEBAR, &!collapsed));
+                    },
+                }
+                h1 { class: "screen__title", "{title}" }
+                div { class: "screen__tools", {tools} }
+                div { class: "screen__actions", {actions} }
+            }
+            div { class: "screen__strip", {strip} }
+            div { class: "screen__middle",
+                div { class: cx(&[("screen__body", true), ("screen__flush", flush), ("screen__narrow", narrow)]), id: "contenido",
+                    if let Some(text) = lead {
+                        p { class: "screen__lead", "{text}" }
+                    }
+                    {children}
+                }
+                {inspector}
+            }
+            {footer}
+        }
+    }
+}
+
+/// El detalle de lo elegido en una lista, al costado y sin taparla.
+#[component]
+pub fn Inspector(
+    title: String,
+    onclose: EventHandler<()>,
+    /// Botones siempre a la vista.
+    #[props(default = VNode::empty())]
+    footer: Element,
+    children: Element,
+) -> Element {
+    rsx! {
+        aside {
+            class: "inspector__panel",
+            aria_label: "{title}",
+            onkeydown: move |e| {
+                if e.key() == Key::Escape {
+                    e.prevent_default();
+                    onclose.call(());
+                }
+            },
+            header { class: "inspector__head",
+                h2 { class: "inspector__title", "{title}" }
+                button {
+                    r#type: "button",
+                    class: "drawer__close-button inspector__close",
+                    aria_label: "Cerrar",
+                    title: "Cerrar",
+                    onclick: move |_| onclose.call(()),
+                    Cross {}
                 }
             }
-            div { class: "page__actions", {children} }
+            div { class: "inspector__body", {children} }
+            footer { class: "inspector__foot", {footer} }
         }
     }
 }
@@ -167,30 +328,6 @@ pub fn Empty(title: String, #[props(default)] text: Option<String>, children: El
                 p { "{text}" }
             }
             div { style: "margin-top:var(--spacing-md)", {children} }
-        }
-    }
-}
-
-/// Pestañas entre pantallas hermanas.
-#[component]
-pub fn Tabs<T: Clone + PartialEq + 'static>(
-    label: String,
-    items: Vec<(T, String)>,
-    active: T,
-    onselect: EventHandler<T>,
-) -> Element {
-    rsx! {
-        nav { class: "tabs__tabs", aria_label: label,
-            for (value, text) in items {
-                button {
-                    r#type: "button",
-                    class: cx(&[("tabs__tab", true), ("tabs__active", value == active)]),
-                    style: "background:none;border-top:none;border-left:none;border-right:none;cursor:pointer",
-                    aria_current: if value == active { "page" },
-                    onclick: move |_| onselect.call(value.clone()),
-                    "{text}"
-                }
-            }
         }
     }
 }
@@ -345,7 +482,7 @@ pub fn SearchField(value: String, oninput: EventHandler<String>, label: String) 
                     class: "search-field__clear",
                     aria_label: "Limpiar búsqueda",
                     onclick: move |_| oninput.call(String::new()),
-                    "✕"
+                    Cross {}
                 }
             }
         }
@@ -391,11 +528,13 @@ pub fn FilterSelect(
                 aria_label: "{label}: {shown}",
                 onclick: move |_| open.toggle(),
                 span { class: "filter-select__trigger-label", "{label}" }
-                span { class: "filter-select__trigger-value",
-                    if let Some(c) = selected.as_ref().and_then(|s| s.color.clone()) {
-                        span { class: "filter-select__dot", style: "background:{c}" }
+                if let Some(choice) = &selected {
+                    span { class: "filter-select__trigger-value",
+                        if let Some(c) = &choice.color {
+                            span { class: "filter-select__dot", style: "background:{c}" }
+                        }
+                        "{choice.label}"
                     }
-                    "{shown}"
                 }
                 Chevron {}
             }
@@ -515,15 +654,54 @@ pub fn Segmented<T: Clone + PartialEq + 'static>(
     onchange: EventHandler<T>,
 ) -> Element {
     rsx! {
-        div { class: "add-movement-drawer__segmented", role: "group", aria_label: label,
+        div { class: "segmented__group", role: "group", aria_label: label,
             for (v, text) in options {
                 button {
                     r#type: "button",
-                    class: cx(&[("add-movement-drawer__segment", true), ("add-movement-drawer__segment-active", v == value)]),
+                    class: cx(&[("segmented__option", true), ("segmented__active", v == value)]),
                     aria_pressed: v == value,
                     onclick: move |_| onchange.call(v.clone()),
                     "{text}"
                 }
+            }
+        }
+    }
+}
+
+/// Los años que se pueden mirar, del más nuevo al más viejo.
+#[component]
+pub fn YearPicker(newest: i32, #[props(default = 3)] count: i32, value: i32, onchange: EventHandler<i32>) -> Element {
+    rsx! {
+        div { class: "segmented__group", role: "group", aria_label: "Año",
+            for y in (0..count).map(|i| newest - i) {
+                button {
+                    key: "{y}",
+                    r#type: "button",
+                    class: cx(&[("segmented__option", true), ("segmented__active", y == value)]),
+                    aria_pressed: y == value,
+                    onclick: move |_| onchange.call(y),
+                    "{y}"
+                }
+            }
+        }
+    }
+}
+
+/// Una acción dentro de un menú (`Popover` con `menu__list`).
+#[component]
+pub fn MenuRow(
+    label: String,
+    /// Tecla que hace lo mismo.
+    #[props(default)]
+    keys: String,
+    #[props(default)] disabled: bool,
+    onclick: EventHandler<()>,
+) -> Element {
+    rsx! {
+        button { r#type: "button", class: "menu__item", role: "menuitem", disabled, onclick: move |_| onclick.call(()),
+            span { "{label}" }
+            if !keys.is_empty() {
+                span { class: "menu__keys", aria_hidden: true, "{keys}" }
             }
         }
     }
@@ -536,6 +714,9 @@ pub fn Popover(
     onclose: EventHandler<()>,
     label: String,
     #[props(default)] at: Option<(f64, f64)>,
+    /// Cuánto puede medir, para que con `at` no se salga de la ventana.
+    #[props(default = (340, 440))]
+    room: (u32, u32),
     #[props(default)] align_end: bool,
     /// Se abre hacia arriba: para barras pegadas al borde inferior.
     #[props(default)]
@@ -548,7 +729,8 @@ pub fn Popover(
     );
     let style = match at {
         Some((x, y)) => {
-            format!("position:fixed;left:min({x:.0}px, calc(100vw - 340px));top:min({y:.0}px, calc(100vh - 440px))")
+            let (w, h) = room;
+            format!("position:fixed;left:min({x:.0}px, calc(100vw - {w}px));top:min({y:.0}px, calc(100vh - {h}px))")
         }
         None if above => "top:auto;bottom:calc(100% + 6px)".to_owned(),
         None => String::new(),
@@ -586,7 +768,10 @@ pub fn Popover(
 /// Abre un `<dialog>` nativo: atrapa el foco, tapa lo de atrás y al cerrarse
 /// devuelve el foco a donde estaba.
 fn use_native_dialog(id: String) -> impl FnMut(Event<MountedData>) {
-    use_drop(|| {
+    let mut app = use_app();
+    use_hook(move || *app.sheets.write() += 1);
+    use_drop(move || {
+        *app.sheets.write() -= 1;
         document::eval("const f = (window.__focusStack || []).pop(); if (f && f.isConnected) f.focus();");
     });
     move |_| {
@@ -602,7 +787,7 @@ fn use_native_dialog(id: String) -> impl FnMut(Event<MountedData>) {
     }
 }
 
-/// Panel lateral con un formulario o un detalle. Dibujarlo es abrirlo:
+/// Hoja con un formulario, encima de la ventana. Dibujarla es abrirla:
 /// `if abierto() { Drawer { .. } }`.
 #[component]
 pub fn Drawer(title: String, onclose: EventHandler<()>, #[props(default)] wide: bool, children: Element) -> Element {
@@ -610,7 +795,7 @@ pub fn Drawer(title: String, onclose: EventHandler<()>, #[props(default)] wide: 
     rsx! {
         dialog {
             id: "{id}",
-            class: cx(&[("drawer__panel drawer__panel-visible", true), ("drawer__panel-wide", wide)]),
+            class: cx(&[("drawer__panel", true), ("drawer__panel-wide", wide)]),
             aria_labelledby: "{id}-titulo",
             onmounted: use_native_dialog(id.clone()),
             onkeydown: move |e| {
@@ -626,8 +811,9 @@ pub fn Drawer(title: String, onclose: EventHandler<()>, #[props(default)] wide: 
                     r#type: "button",
                     class: "drawer__close-button",
                     aria_label: "Cerrar",
+                    title: "Cerrar",
                     onclick: move |_| onclose.call(()),
-                    "✕"
+                    Cross {}
                 }
             }
             div { class: "drawer__body", {children} }
@@ -720,7 +906,7 @@ pub fn NoticeHost() -> Element {
                         class: "notify__close",
                         aria_label: "Cerrar aviso",
                         onclick: move |_| app.notice.set(None),
-                        "✕"
+                        Cross {}
                     }
                 }
             }
@@ -730,17 +916,30 @@ pub fn NoticeHost() -> Element {
 
 // Meses y gráficos -----------------------------------------------------------------------
 
+/// Qué mes se mira, con flechas y vuelta al actual. `children` es el nombre del
+/// período. `None` = no es un mes suelto: las flechas no tienen de dónde partir.
 #[component]
-pub fn MonthNav(period: Period, current: Period, onchange: EventHandler<Period>) -> Element {
+pub fn PeriodNav(month: Option<Period>, current: Period, onchange: EventHandler<Period>, children: Element) -> Element {
+    let step = move |by: i32| {
+        if let Some(p) = month {
+            onchange.call(p.shift(by));
+        }
+    };
+    use_command(move |c| match c {
+        Command::PreviousMonth => step(-1),
+        Command::NextMonth => step(1),
+        Command::ThisMonth => onchange.call(current),
+        _ => {}
+    });
     rsx! {
-        div { class: "month-nav__month-nav",
-            button { r#type: "button", class: "month-nav__arrow", aria_label: "Mes anterior", onclick: move |_| onchange.call(period.shift(-1)), "‹" }
-            span { class: "month-nav__label", "{period.label()}" }
-            button { r#type: "button", class: "month-nav__arrow", aria_label: "Mes siguiente", onclick: move |_| onchange.call(period.shift(1)), "›" }
+        div { class: "month-nav__month-nav", role: "group", aria_label: "Período",
+            IconButton { label: "Mes anterior", d: "M12.5 5l-5 5 5 5", disabled: month.is_none(), onclick: move |()| step(-1) }
+            {children}
+            IconButton { label: "Mes siguiente", d: "M7.5 5l5 5-5 5", disabled: month.is_none(), onclick: move |()| step(1) }
             button {
                 r#type: "button",
-                class: cx(&[("month-nav__today", true), ("month-nav__today-active", period == current)]),
-                disabled: period == current,
+                class: "month-nav__today",
+                disabled: month == Some(current),
                 onclick: move |_| onchange.call(current),
                 "Este mes"
             }
@@ -757,15 +956,13 @@ pub fn month_options(newest: Period, count: i32) -> Vec<(String, String)> {
 pub fn StatCard(label: String, amount: String, #[props(default)] tone: Tone) -> Element {
     let class = match tone {
         Tone::Income => "stat-card__card stat-card__income",
-        Tone::Expense => "stat-card__card stat-card__expense",
-        Tone::Positive => "stat-card__card stat-card__balance stat-card__positive",
-        Tone::Negative => "stat-card__card stat-card__balance stat-card__negative",
+        Tone::Expense => "stat-card__card",
+        Tone::Positive => "stat-card__card stat-card__positive",
+        Tone::Negative => "stat-card__card stat-card__negative",
     };
     rsx! {
         div { class,
-            div { class: "stat-card__top",
-                span { class: "stat-card__label", "{label}" }
-            }
+            span { class: "stat-card__label", "{label}" }
             span { class: "stat-card__amount", "{amount}" }
         }
     }

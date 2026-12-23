@@ -5,7 +5,7 @@ mod detail;
 mod drawer;
 mod mark;
 
-use crate::ui::kit::{cx, Button, Chip, Empty, PageHead, ProgressBar, Variant};
+use crate::ui::kit::{cx, Button, Empty, IconButton, ProgressBar, Screen, Variant, YearPicker};
 use crate::ui::state::{use_app, App, Route};
 use caudal_core::dates::{Period, MONTHS};
 use caudal_core::models::Category;
@@ -95,6 +95,7 @@ pub fn Allocations() -> Element {
         .or_else(|| years.iter().find(|y| y.allocation.enabled))
         .or(years.first())
         .cloned();
+    let defined = selected.as_ref().is_some_and(|y| y.allocation.percent.0 > 0);
     let add = move |_| editing.set(Some(Allocation::draft("", Period { month: 1, ..today })));
 
     let ids: Vec<String> = years.iter().map(|y| y.allocation.id.clone()).collect();
@@ -105,78 +106,80 @@ pub fn Allocations() -> Element {
     };
 
     rsx! {
-        PageHead {
+        Screen {
             title: "Apartados",
             lead: "Un porcentaje de cada ingreso que apartas para algo: el diezmo, el ahorro, los impuestos. El Resumen te dice cada mes cuánto te corresponde y cuánto ya apartaste.",
-            if !years.is_empty() {
-                Button { onclick: add, "Nuevo apartado" }
-            }
-        }
-        if years.is_empty() {
-            Empty {
-                title: "Aún no tienes apartados.",
-                text: "Crea uno, por ejemplo «Diezmo» con 10%, y di qué gastos cuentan como ya apartados.",
-                Button { onclick: add, "Crear el primero" }
-            }
-        } else {
-            div { class: "page__stack",
-                ul { class: "apartados__list", aria_label: "Tus apartados",
-                    for (i, y) in years.iter().enumerate() {
-                        Item {
-                            key: "{y.allocation.id}",
-                            allocation: y.allocation.clone(),
-                            summary: paid_summary(&y.allocation, &all_categories),
-                            selected: selected.as_ref().is_some_and(|s| s.allocation.id == y.allocation.id),
-                            position: i,
-                            count: years.len(),
-                            onselect: move |id| {
-                                chosen.set(Some(id));
-                                picked.set(None);
-                            },
-                            onedit: move |a| editing.set(Some(a)),
-                            onmove: { let shift = shift.clone(); move |to| shift(i, to) },
-                        }
+            tools: rsx! {
+                if defined {
+                    YearPicker {
+                        newest: today.year,
+                        count: 2,
+                        value: year(),
+                        onchange: move |n| {
+                            year.set(n);
+                            picked.set(None);
+                        },
                     }
                 }
-                if let Some(y) = selected.filter(|y| y.allocation.percent.0 > 0) {
-                    if year() == today.year {
-                        Now { year: y.clone(), today, onmark: move |t| marking.set(Some(t)) }
-                    }
-                    div { class: "apartados__years",
-                        for n in [today.year, today.year - 1] {
-                            Chip {
-                                key: "{n}",
-                                label: n.to_string(),
-                                active: year() == n,
-                                onclick: move |_| {
-                                    year.set(n);
+            },
+            actions: rsx! {
+                if !years.is_empty() {
+                    Button { onclick: add, "Nuevo apartado" }
+                }
+            },
+            if years.is_empty() {
+                Empty {
+                    title: "Aún no tienes apartados.",
+                    text: "Crea uno, por ejemplo «Diezmo» con 10%, y di qué gastos cuentan como ya apartados.",
+                    Button { onclick: add, "Crear el primero" }
+                }
+            } else {
+                div { class: "apartados__page",
+                    ul { class: "apartados__list", aria_label: "Tus apartados",
+                        for (i, y) in years.iter().enumerate() {
+                            Item {
+                                key: "{y.allocation.id}",
+                                allocation: y.allocation.clone(),
+                                summary: paid_summary(&y.allocation, &all_categories),
+                                selected: selected.as_ref().is_some_and(|s| s.allocation.id == y.allocation.id),
+                                position: i,
+                                count: years.len(),
+                                onselect: move |id| {
+                                    chosen.set(Some(id));
                                     picked.set(None);
                                 },
+                                onedit: move |a| editing.set(Some(a)),
+                                onmove: { let shift = shift.clone(); move |to| shift(i, to) },
                             }
                         }
                     }
-                    {
-                        // De un año pasado, el último mes: el saldo con el que cerró.
-                        let period = picked().unwrap_or_else(|| if year() == today.year { default_period(&y, today) } else { Period { year: year(), month: 12 } });
-                        rsx! {
-                            for currency in y.currencies.iter().copied() {
-                                Months {
-                                    key: "{currency.code()}",
-                                    year: y.clone(),
-                                    currency,
-                                    today,
-                                    period,
-                                    onpick: move |p| picked.set(Some(p)),
-                                    onmark: move |t| marking.set(Some(t)),
+                    if let Some(y) = selected.filter(|y| y.allocation.percent.0 > 0) {
+                        if year() == today.year {
+                            Now { year: y.clone(), today, onmark: move |t| marking.set(Some(t)) }
+                        }
+                        {
+                            // De un año pasado, el último mes: el saldo con el que cerró.
+                            let period = picked().unwrap_or_else(|| if year() == today.year { default_period(&y, today) } else { Period { year: year(), month: 12 } });
+                            rsx! {
+                                for currency in y.currencies.iter().copied() {
+                                    Months {
+                                        key: "{currency.code()}",
+                                        year: y.clone(),
+                                        currency,
+                                        today,
+                                        period,
+                                        onpick: move |p| picked.set(Some(p)),
+                                        onmark: move |t| marking.set(Some(t)),
+                                    }
                                 }
+                                detail::Detail { allocation: y.allocation.clone(), period, categories: all_categories.clone() }
                             }
-                            detail::Detail { allocation: y.allocation.clone(), period, categories: all_categories.clone() }
                         }
                     }
-                }
-                p { class: "apartados__footnote",
-                    "Los ingresos «no contabilizados» no cuentan. "
-                    button { r#type: "button", class: "apartados__link", onclick: move |_| app.go(Route::Rules), "Categorías y reglas" }
+                    p { class: "apartados__footnote",
+                        "Los ingresos «no contabilizados» no cuentan. "
+                        Button { variant: Variant::Link, onclick: move |_| app.go(Route::Rules), "Categorías y reglas" }
+                    }
                 }
             }
         }
@@ -247,22 +250,8 @@ fn Item(
             div { class: "apartados__item-actions",
                 if count > 1 {
                     div { class: "apartados__order",
-                        button {
-                            r#type: "button",
-                            class: "apartados__arrow",
-                            aria_label: "Subir {a.name}",
-                            disabled: position == 0,
-                            onclick: move |_| onmove.call(position - 1),
-                            "↑"
-                        }
-                        button {
-                            r#type: "button",
-                            class: "apartados__arrow",
-                            aria_label: "Bajar {a.name}",
-                            disabled: position + 1 == count,
-                            onclick: move |_| onmove.call(position + 1),
-                            "↓"
-                        }
+                        IconButton { label: "Subir {a.name}", d: "M5 12l5-5 5 5", disabled: position == 0, onclick: move |()| onmove.call(position - 1) }
+                        IconButton { label: "Bajar {a.name}", d: "M5 8l5 5 5-5", disabled: position + 1 == count, onclick: move |()| onmove.call(position + 1) }
                     }
                 }
                 label { class: "apartados__switch",
@@ -432,7 +421,6 @@ fn Months(
                                                     aria_pressed: active,
                                                     onclick: move |_| onpick.call(m.period),
                                                     "{month_name(m.period)}"
-                                                    span { class: "apartados__month-chevron", aria_hidden: true, "›" }
                                                 }
                                             }
                                             for (i, text) in cells.into_iter().enumerate() {

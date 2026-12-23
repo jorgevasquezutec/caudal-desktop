@@ -1,23 +1,30 @@
 /* Los cambios pedidos en el chat. */
 .changes__card {
-  align-self: flex-start;
-  width: min(92%, 460px);
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-md);
+  gap: var(--spacing-md);
+  padding: var(--spacing-md) var(--spacing-lg);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
 }
 
 .changes__card-pending {
   border-color: var(--color-accent);
 }
 
+.changes__card > .button__link {
+  align-self: flex-start;
+}
+
 .changes__state {
   font-size: var(--font-size-caption);
-  color: var(--color-muted-ink);
+  color: var(--color-secondary-ink);
+}
+
+.changes__card-pending .changes__state {
+  color: var(--color-accent);
+  font-weight: 600;
 }
 
 .changes__list {
@@ -42,26 +49,13 @@
   gap: var(--spacing-md);
 }
 
-.changes__line,
-.changes__warning {
-  margin-top: 2px;
-  font-size: var(--font-size-caption);
+.changes__line {
   color: var(--color-secondary-ink);
 }
 
 .changes__warning,
-.settings__warning,
-.assistant__option-warning {
+.settings__warning {
   color: var(--color-cat-3-text);
-}
-
-.settings__warning,
-.assistant__option-warning {
-  font-size: var(--font-size-caption);
-}
-
-.assistant__option-warning {
-  flex: 1;
 }
 
 .changes__actions {

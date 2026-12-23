@@ -1,9 +1,9 @@
 use super::attachments::Attachments;
 use super::recategorize;
 use super::table::title_of;
-use crate::ui::kit::{parse_amount, parse_rate, Button, DateField, Drawer, TextField, Variant};
+use crate::ui::kit::{parse_amount, parse_rate, Button, DateField, Inspector, TextField, Variant};
 use crate::ui::pickers::{CategoryChips, ProviderField, RuleOffer, TagPicker};
-use crate::ui::state::{use_app, Route};
+use crate::ui::state::{use_app, App, Route};
 use caudal_core::dates::{lima_date, lima_time};
 use caudal_core::models::{Movement, MovementKind};
 use caudal_core::money::{format_money, Currency};
@@ -12,18 +12,75 @@ use caudal_core::services::{attachments, changes, receivables};
 use chrono::NaiveDate;
 use dioxus::prelude::*;
 
+/// Borra uno, con pregunta y con vuelta atrás.
+pub fn ask_delete(app: App, m: &Movement, onclose: Option<EventHandler<()>>) {
+    let id = m.id.clone();
+    let question = format!(
+        "{} · {}. Podrás deshacerlo justo después. Si solo no quieres que sume, usa «No contabilizar».",
+        title_of(m),
+        format_money(m.currency, m.amount)
+    );
+    app.ask("¿Eliminar este movimiento?", question, "Eliminar", move || {
+        let deleted = app.write(|db| {
+            let (_, undo) = changes::undoable(db, || movements::delete(db, &id))?;
+            attachments::sweep(db, &app.data_dir())?;
+            Ok(undo)
+        });
+        if let Some(undo) = deleted {
+            if let Some(close) = onclose {
+                close.call(());
+            }
+            app.notify_action("Movimiento eliminado", "Deshacer", move || {
+                app.write(|db| undo.apply(db));
+            });
+        }
+    });
+}
+
+/// Lo que se edita con el botón, como texto.
+#[derive(Clone, PartialEq)]
+struct Form {
+    amount: String,
+    day: Option<NaiveDate>,
+    who: String,
+    note: String,
+    provider: String,
+    rate: String,
+}
+
+impl Form {
+    fn of(m: &Movement) -> Self {
+        Self {
+            amount: m.amount.to_string(),
+            day: Some(lima_date(m.occurred_at)),
+            who: m.counterparty.clone().unwrap_or_default(),
+            note: m.note.clone().unwrap_or_default(),
+            provider: m.provider.clone().unwrap_or_default(),
+            rate: m.fx_rate.map(|r| r.short()).unwrap_or_default(),
+        }
+    }
+}
+
 /// Ver y corregir un movimiento. Categoría, etiquetas y "no contabilizar" se
-/// guardan al tocarlas; el resto, con el botón.
+/// guardan al tocarlas; el resto, con el botón. Va al costado de la lista.
 #[component]
 pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, onclose: EventHandler<()>) -> Element {
-    let app = use_app();
+    let mut app = use_app();
     let m = movement;
-    let mut amount = use_signal(|| m.amount.to_string());
-    let mut day = use_signal(|| Some(lima_date(m.occurred_at)));
-    let mut who = use_signal(|| m.counterparty.clone().unwrap_or_default());
-    let mut note = use_signal(|| m.note.clone().unwrap_or_default());
-    let mut provider = use_signal(|| m.provider.clone().unwrap_or_default());
-    let mut rate = use_signal(|| m.fx_rate.map(|r| r.short()).unwrap_or_default());
+    let saved = Form::of(&m);
+    let mut form = use_signal(|| saved.clone());
+    let mut base = use_signal(|| saved.clone());
+    // Si cambió por otro lado (un deshacer, el agente), se muestra lo nuevo;
+    // salvo que haya algo a medio escribir, que no se pisa.
+    if *base.peek() != saved {
+        if *form.peek() == *base.peek() {
+            form.set(saved.clone());
+        }
+        base.set(saved.clone());
+    }
+    let changed = *form.read() != saved;
+    use_effect(use_reactive!(|changed| app.unsaved.set(changed)));
+    use_drop(move || app.unsaved.set(false));
     let mut error = use_signal(|| None::<String>);
     let providers = app.read(movements::providers)?;
 
@@ -34,15 +91,16 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
 
     let original = m.clone();
     let save = move |_| {
-        let text = |s: Signal<String>| Some(s.read().trim().to_owned()).filter(|s| !s.is_empty());
-        let Some(cents) = parse_amount(&amount.read()) else {
+        let typed = form.peek().clone();
+        let text = |s: &str| Some(s.trim().to_owned()).filter(|s| !s.is_empty());
+        let Some(cents) = parse_amount(&typed.amount) else {
             return error.set(Some("Escribe un monto mayor que cero, como 25.50".into()));
         };
-        let Some(on) = day() else {
+        let Some(on) = typed.day else {
             return error.set(Some("Elige una fecha".into()));
         };
-        let new_rate = parse_rate(&rate.read());
-        if text(rate).is_some() && new_rate.is_none() {
+        let new_rate = parse_rate(&typed.rate);
+        if text(&typed.rate).is_some() && new_rate.is_none() {
             return error.set(Some("Escribe un tipo de cambio válido, como 3.75".into()));
         }
         // Mover el día conserva la hora que vino del banco.
@@ -50,28 +108,29 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
         let patch = Patch {
             amount: Some(cents),
             occurred_at: (!days.is_zero()).then(|| original.occurred_at + days),
-            counterparty: Some(text(who)),
-            note: Some(text(note)),
-            provider: Some(text(provider)),
+            counterparty: Some(text(&typed.who)),
+            note: Some(text(&typed.note)),
+            provider: Some(text(&typed.provider)),
             fx_rate: new_rate.filter(|r| Some(*r) != original.fx_rate),
             ..Default::default()
         };
         match app.try_write(|db| movements::update(db, &original.id, patch)) {
-            Ok(_) => {
+            Ok(m) => {
+                // Lo guardado puede verse distinto de lo escrito: "45,9" es 45.90.
+                form.set(Form::of(&m));
+                error.set(None);
                 app.notify("Cambios guardados");
-                onclose.call(());
             }
             Err(e) => error.set(Some(e)),
         }
     };
 
-    let (pick, tagged, toggled, removed) = (m.clone(), m.id.clone(), m.id.clone(), m.id.clone());
-    let question = format!(
-        "{title} · {}. Podrás deshacerlo justo después. Si solo no quieres que sume, usa «No contabilizar».",
-        format_money(m.currency, m.amount)
-    );
+    let (pick, tagged, toggled, removed) = (m.clone(), m.id.clone(), m.id.clone(), m.clone());
     rsx! {
-        Drawer { title: "Editar movimiento", onclose,
+        Inspector {
+            title: "Editar movimiento",
+            onclose: move |()| app.leave_unsaved(move || onclose.call(())),
+            footer: rsx! { Button { disabled: !changed, onclick: save, "Guardar cambios" } },
             div { class: "recategorize-drawer__summary",
                 span { class: "recategorize-drawer__merchant", "{title}" }
                 span { class: "recategorize-drawer__amount", "{sign}{format_money(m.currency, m.amount)}" }
@@ -92,28 +151,27 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
                 }
             }
             div { class: "recategorize-drawer__edit-row",
-                TextField { label: "Monto", value: amount(), oninput: move |v| amount.set(v) }
+                TextField { label: "Monto", value: form.read().amount.clone(), oninput: move |v| form.write().amount = v }
                 div {
-                    DateField { label: "Fecha", value: day(), onchange: move |d| day.set(d) }
+                    DateField { label: "Fecha", value: form.read().day, onchange: move |d| form.write().day = d }
                     if let Some(t) = time {
                         span { class: "recategorize-drawer__time-hint", "Hora: {t}" }
                     }
                 }
             }
             if m.currency == Currency::Usd {
-                TextField { label: "Tipo de cambio (S/ por US$)", placeholder: "Usar SUNAT", value: rate(), oninput: move |v| rate.set(v) }
+                TextField { label: "Tipo de cambio (S/ por US$)", placeholder: "Usar SUNAT", value: form.read().rate.clone(), oninput: move |v| form.write().rate = v }
             }
             TextField {
                 label: if m.kind == MovementKind::Income { "De quién" } else { "Comercio" },
-                value: who(),
-                oninput: move |v| who.set(v),
+                value: form.read().who.clone(),
+                oninput: move |v| form.write().who = v,
             }
-            TextField { label: "Descripción", placeholder: "Opcional", value: note(), oninput: move |v| note.set(v) }
-            ProviderField { value: provider(), known: providers, onchange: move |v| provider.set(v) }
+            TextField { label: "Descripción", placeholder: "Opcional", value: form.read().note.clone(), oninput: move |v| form.write().note = v }
+            ProviderField { value: form.read().provider.clone(), known: providers, onchange: move |v| form.write().provider = v }
             if let Some(e) = error() {
                 p { class: "recategorize-drawer__edit-error", role: "alert", "{e}" }
             }
-            Button { onclick: save, "Guardar cambios" }
             label { class: "recategorize-drawer__exclude-row",
                 input {
                     r#type: "checkbox",
@@ -136,25 +194,9 @@ pub fn MovementDetail(movement: Movement, offer: Signal<Option<RuleOffer>>, oncl
                 NotPaidYet { movement_id: m.id.clone(), onclose }
             }
             Attachments { movement_id: m.id.clone(), deductible: m.kind == MovementKind::Expense }
-            button {
-                r#type: "button",
-                class: "recategorize-drawer__delete-link",
-                onclick: move |_| {
-                    let id = removed.clone();
-                    app.ask("¿Eliminar este movimiento?", question.clone(), "Eliminar", move || {
-                        let deleted = app.write(|db| {
-                            let (_, undo) = changes::undoable(db, || movements::delete(db, &id))?;
-                            attachments::sweep(db, &app.data_dir())?;
-                            Ok(undo)
-                        });
-                        if let Some(undo) = deleted {
-                            onclose.call(());
-                            app.notify_action("Movimiento eliminado", "Deshacer", move || {
-                                app.write(|db| undo.apply(db));
-                            });
-                        }
-                    });
-                },
+            Button {
+                variant: Variant::DangerLink,
+                onclick: move |_| ask_delete(app, &removed, Some(onclose)),
                 "Eliminar este movimiento"
             }
         }
@@ -172,9 +214,8 @@ fn NotPaidYet(movement_id: String, onclose: EventHandler<()>) -> Element {
     if !asking() {
         return rsx! {
             div { class: "recategorize-drawer__receivable-block",
-                button {
-                    r#type: "button",
-                    class: "recategorize-drawer__receivable-link",
+                Button {
+                    variant: Variant::Link,
                     onclick: move |_| {
                         due_on.set(app.peek(|db| Ok(db.today())));
                         asking.set(true);

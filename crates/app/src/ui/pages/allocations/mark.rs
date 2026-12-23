@@ -79,7 +79,7 @@ pub fn MarkDrawer(target: Target, onclose: EventHandler<()>, onsaved: EventHandl
                     e.prevent_default();
                     submit();
                 },
-                p { class: "page__lead", "{lead} Si apartaste solo una parte, cambia el monto." }
+                p { class: "screen__lead", "{lead} Si apartaste solo una parte, cambia el monto." }
                 div { class: "text-field__group",
                     label { class: "text-field__label", r#for: "{id}", "Cuánto apartaste" }
                     div { class: "apartados__money-wrap",

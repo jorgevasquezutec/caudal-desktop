@@ -56,8 +56,7 @@ pub fn SpendingPace(
     let previous_month = MONTHS[before.month as usize - 1];
 
     rsx! {
-        Card {
-            h2 { class: "insights__card-title", "Ritmo del mes" }
+        Card { title: "Ritmo del mes",
             p { class: "insights__headline", "{sentence}" }
             div {
                 svg {

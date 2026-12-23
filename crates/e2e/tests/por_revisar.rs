@@ -47,13 +47,13 @@ fn elegir_categoria_revisa_ofrece_regla_y_se_deshace() {
         spent(db, 2000, "TAXI APP", 2);
         spent(db, 3000, "TIENDA ROSITA", 3);
     });
-    app.see("Por revisar (3)").see("Sin categoría").click("Comida");
-    app.see("«TIENDA ROSITA» quedó en Comida.").see("¿Siempre categorizar").see("Por revisar (2)");
+    app.see("Por revisar 3").see("Sin categoría").click("Comida");
+    app.see("«TIENDA ROSITA» quedó en Comida.").see("¿Siempre categorizar").see("Por revisar 2");
     let db = app.db();
     let food = category_id(&db, "Comida");
     assert_eq!(all(&db).iter().filter(|m| m.reviewed && m.category_id.as_ref() == Some(&food)).count(), 1);
 
-    app.click("Deshacer").see("Por revisar (3)");
+    app.click("Deshacer").see("Por revisar 3");
     assert!(all(&app.db()).iter().all(|m| !m.reviewed && m.category_id.is_none()));
 
     app.click("Comida").click("Sí, crear regla").see("Regla creada");
@@ -91,7 +91,7 @@ fn agrupa_los_seguidos_del_mismo_comercio() {
     app.click("Trabajo");
     app.until("etiqueta en ambos", |db| all(db).iter().all(|m| m.tags.iter().any(|t| t.name == "Trabajo")));
     assert_eq!(all(&app.db()).iter().filter(|m| m.tags.iter().any(|t| t.name == "Viaje")).count(), 1);
-    app.see("Por revisar (2)");
+    app.see("Por revisar 2");
 
     app.click("Transporte").see("2 movimientos de «CAFE SOL» quedaron en Transporte.").see("Todo revisado");
     assert_eq!(pending(&app.db()), 0);
@@ -107,7 +107,7 @@ fn no_mezcla_categorias_distintas_al_dar_listo() {
             movements::set_reviewed(db, &[m.id], false).unwrap();
         }
     });
-    app.see("Por revisar (2)").dont_see("2 movimientos").click("Listo").see("Marcado como revisado").see("Por revisar (1)");
+    app.see("Por revisar 2").dont_see("2 movimientos").click("Listo").see("Marcado como revisado").see("Por revisar 1");
     app.click("Listo").see("Todo revisado");
     let db = app.db();
     let mut used: Vec<_> = all(&db).into_iter().filter_map(|m| m.category_id).collect();
@@ -147,7 +147,7 @@ fn marca_todo_con_confirmacion_y_deshacer() {
     app.click("Marcar todo como revisado").click("Marcar todo").see("60 movimientos marcados como revisados.");
     app.see("Todo revisado");
     assert_eq!(pending(&app.db()), 0);
-    app.click("Deshacer").see("Por revisar (60)");
+    app.click("Deshacer").see("Por revisar 60");
     assert_eq!(pending(&app.db()), 60);
 }
 
@@ -181,7 +181,7 @@ fn enlaza_un_ingreso_con_lo_que_te_deben() {
         arrived(db, MovementKind::Income, 5_000, "OTRO CLIENTE", 2);
     });
     app.click("Es un cobro de Talleres Norte SAC").see("Cobro de Talleres Norte SAC registrado: S/ 1,000.00.");
-    app.see("Por revisar (1)").dont_see("Es un cobro de");
+    app.see("Por revisar 1").dont_see("Es un cobro de");
     let db = app.db();
     let r = &receivables::list(&db).unwrap()[0];
     assert_eq!((r.remaining, r.payments.len()), (Cents(200_000), 1));
@@ -196,8 +196,8 @@ fn con_teclado_el_foco_pasa_a_la_siguiente() {
         }
     });
     app.see("UNO");
-    app.js("[...document.querySelectorAll('.review__done')][0].focus()");
-    app.click("Listo").see("Por revisar (2)");
+    app.js("document.querySelector('.review__row-actions button:last-child').focus()");
+    app.click("Listo").see("Por revisar 2");
     let row = app.js("return document.activeElement.closest('.review__row')?.innerText ?? ''");
     assert!(row.as_str().unwrap_or_default().contains("DOS"), "el foco quedó en {row:?}");
 }
@@ -222,16 +222,16 @@ fn un_pago_anotado_a_mano_y_el_aviso_del_banco_se_juntan() {
         movements::create(db, bank).unwrap();
         spent(db, 900, "BODEGA", 5);
     });
-    app.see("Puede que un pago esté dos veces").see("«Almuerzo con Ana» del").see("Por revisar (2)");
-    app.click("Es el mismo").see("«Almuerzo con Ana» quedó una sola vez.").see("Por revisar (1)");
+    app.see("Puede que un pago esté dos veces").see("«Almuerzo con Ana» del").see("Por revisar 2");
+    app.click("Es el mismo").see("«Almuerzo con Ana» quedó una sola vez.").see("Por revisar 1");
     assert_eq!(all(&app.db()).len(), 2);
-    app.click("Deshacer").see("Por revisar (2)").see("Puede que un pago esté dos veces");
+    app.click("Deshacer").see("Por revisar 2").see("Puede que un pago esté dos veces");
     assert_eq!(all(&app.db()).len(), 3);
 
     // Darlos por revisados no responde la pregunta: se sigue viendo hasta decidir.
-    app.click("Marcar todo como revisado").click("Marcar todo").see("Por revisar (1)").see("Puede que un pago esté dos veces");
+    app.click("Marcar todo como revisado").click("Marcar todo").see("Por revisar 1").see("Puede que un pago esté dos veces");
     app.go("resumen").see("Tienes 1 movimiento por revisar").click("Revisar");
-    app.click("Son distintos").see("Quedan los dos: son pagos distintos.").see("Todo revisado").dont_see("Por revisar (");
+    app.click("Son distintos").see("Quedan los dos: son pagos distintos.").see("Todo revisado").dont_see("Por revisar 1");
     app.click("Deshacer").see("Puede que un pago esté dos veces").click("Son distintos").see("Todo revisado");
     assert_eq!(all(&app.db()).len(), 3);
 }

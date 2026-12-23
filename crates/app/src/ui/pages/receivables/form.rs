@@ -1,4 +1,4 @@
-use crate::ui::kit::{parse_amount, use_uid, Button, DateField, Drawer, Segmented, TextField, Variant};
+use crate::ui::kit::{parse_amount, use_uid, Button, Cross, DateField, Drawer, Segmented, TextField, Variant};
 use crate::ui::pickers::CategoryChips;
 use crate::ui::state::use_app;
 use caudal_core::models::MovementKind;
@@ -121,21 +121,19 @@ pub fn ReceivableForm(#[props(default)] editing: Option<Receivable>, onclose: Ev
                             div { key: "{r.key}", class: "por-cobrar__inst-row",
                                 TextField { label: "Monto cuota {i + 1}", placeholder: "0.00", value: r.amount, oninput: move |v| set_amount(i, v) }
                                 DateField { label: "Fecha cuota {i + 1}", value: r.due_on, onchange: move |d| set_date(i, d) }
-                                button {
-                                    r#type: "button",
-                                    class: "por-cobrar__danger-link",
-                                    aria_label: "Quitar cuota {i + 1}",
+                                Button {
+                                    variant: Variant::DangerLink,
+                                    label: "Quitar cuota {i + 1}",
                                     disabled: rows.read().len() == 1,
                                     onclick: move |_| { rows.write().remove(i); },
-                                    "✕"
+                                    Cross {}
                                 }
                             }
                         }
-                        button { r#type: "button", class: "por-cobrar__link", onclick: move |_| push_row(&mut rows.write()), "+ Agregar cuota" }
+                        Button { variant: Variant::Link, onclick: move |_| push_row(&mut rows.write()), "+ Agregar cuota" }
                         p { class: "por-cobrar__sum", "Monto total: {format_money(currency(), sum)}" }
-                        button {
-                            r#type: "button",
-                            class: "por-cobrar__link",
+                        Button {
+                            variant: Variant::Link,
                             onclick: move |_| {
                                 let mut rows = rows.write();
                                 rows.truncate(1);
@@ -148,9 +146,8 @@ pub fn ReceivableForm(#[props(default)] editing: Option<Receivable>, onclose: Ev
                 } else {
                     TextField { label: "Monto total", placeholder: "0.00", value: rows.read()[0].amount.clone(), oninput: move |v| set_amount(0, v) }
                     DateField { label: "Fecha en que te pagan", value: rows.read()[0].due_on, onchange: move |d| set_date(0, d) }
-                    button {
-                        r#type: "button",
-                        class: "por-cobrar__link por-cobrar__drawer-link",
+                    Button {
+                        variant: Variant::Link,
                         onclick: move |_| {
                             push_row(&mut rows.write());
                             split.set(true);

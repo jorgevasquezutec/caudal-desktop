@@ -56,7 +56,7 @@ fn crea_un_recurrente_y_genera_los_meses_pasados() {
     app.fill("Descripción", "Sueldo de prueba").click("Sueldo").click("Guardar");
 
     app.see(&format!("Recurrente creado. Se generaron {n} movimientos.")).see("S/ 4,500.00 al mes en ingresos fijos");
-    app.see("+S/ 4,500.00").see(&format!("{n} generados")).see("ACTIVO");
+    app.see("+S/ 4,500.00").see(&format!("{n} generados")).see("Activo");
     let db = app.db();
     let saved = &recurring::list(&db).unwrap()[0];
     assert_eq!((saved.kind, saved.amount, saved.day_of_month), (MovementKind::Income, Cents(450_000), 1));
@@ -112,8 +112,8 @@ fn finaliza_y_elimina_sin_borrar_movimientos() {
     });
     let before = all(&app.db()).len();
     app.go("recurrentes").see("S/ 99.90 al mes en gastos fijos");
-    app.click("Finalizar Gimnasio").see("Dejará de generar movimientos").click("Cancelar").see("ACTIVO");
-    app.click("Finalizar Gimnasio").click("Finalizar").see("Recurrente finalizado.").see("FINALIZADO");
+    app.click("Finalizar Gimnasio").see("Dejará de generar movimientos").click("Cancelar").see("Activo");
+    app.click("Finalizar Gimnasio").click("Finalizar").see("Recurrente finalizado.").see("Finalizado");
     app.dont_see("al mes en gastos fijos");
     assert!(recurring::list(&app.db()).unwrap()[0].ended);
 

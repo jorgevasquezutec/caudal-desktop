@@ -2,6 +2,7 @@
 
 use crate::opener;
 use crate::ui::files;
+use crate::ui::kit::{Button, Cross, Variant};
 use crate::ui::state::use_app;
 use caudal_core::services::attachments::{self, Attachment};
 use dioxus::prelude::*;
@@ -58,15 +59,14 @@ pub fn Attachments(movement_id: String, deductible: bool) -> Element {
                                 class: "attachments-section__remove",
                                 aria_label: "Eliminar {a.filename}",
                                 onclick: move |_| remove(&a),
-                                "✕"
+                                Cross {}
                             }
                         }
                     }
                 }
             }
-            button {
-                r#type: "button",
-                class: "attachments-section__add",
+            Button {
+                variant: Variant::Link,
                 onclick: move |_| {
                     let id = movement_id.clone();
                     async move {

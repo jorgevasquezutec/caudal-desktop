@@ -75,7 +75,7 @@ fn filtra_por_texto_tipo_y_fecha() {
     app.click("Tipo: Todos").click("Ingresos").see("EMPRESA EJEMPLO SAC").dont_see("CAFE DEL PARQUE");
     app.click("Quitar filtros").see("CAFE DEL PARQUE");
 
-    app.dont_see("HOTEL VALLE SAGRADO").click("Ver todos los meses").see("HOTEL VALLE SAGRADO");
+    app.dont_see("HOTEL VALLE SAGRADO").click("Fechas: Diciembre 2026").click("Todas las fechas").see("HOTEL VALLE SAGRADO");
     app.click("Etiqueta: Todas").click("#Viaje a Cusco").see("HOTEL VALLE SAGRADO").dont_see("CAFE DEL PARQUE");
 }
 
@@ -85,7 +85,7 @@ fn categorizar_ofrece_una_regla_y_se_puede_deshacer() {
         expense(db, 1000, "PLIN TIENDA ROSITA");
         expense(db, 2000, "PLIN TIENDA ROSITA");
     });
-    app.go("movimientos").see("Todos").see("Por revisar (2)");
+    app.go("movimientos").see("Por revisar 2");
     app.click("Cambiar categoría de PLIN TIENDA ROSITA").click("Comida");
     app.see("Categoría cambiada a Comida").see("¿Siempre categorizar").see("Cambiaría 1 movimiento más");
     app.click("Sí, crear regla").see("Regla creada: 1 movimiento actualizado");
@@ -176,7 +176,7 @@ fn exporta_csv_con_los_filtros() {
     std::fs::create_dir_all(&out).unwrap();
     let mut app = App::open_with(caudal_e2e::demo, &[("CAUDAL_E2E_SAVE_DIR", out.to_str().unwrap())]);
     app.go("movimientos").fill("Buscar por comercio o descripción", "cafe").dont_see("FARMACIA");
-    app.click("Exportar CSV").see("Guardado en");
+    app.click("Exportar").click("Exportar CSV").see("Guardado en");
     let file = std::fs::read_dir(&out).unwrap().next().unwrap().unwrap().path();
     let csv = std::fs::read_to_string(&file).unwrap();
     std::fs::remove_dir_all(&out).unwrap();
@@ -189,4 +189,65 @@ fn se_entera_de_lo_que_escribe_otro_proceso() {
     app.go("movimientos").see("Sin movimientos en este período");
     expense(&app.db(), 777, "DESDE EL AGENTE");
     app.see("DESDE EL AGENTE");
+}
+
+fn row(app: &mut App, who: &str, event: &str) {
+    app.js(&format!(
+        "[...document.querySelectorAll('tr[id^=\"fila-\"]')].find((r) => r.textContent.includes({who:?})).dispatchEvent({event})"
+    ));
+}
+const CLICK: &str = "new MouseEvent('click', { bubbles: true })";
+const RIGHT_CLICK: &str = "new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 500, clientY: 300 })";
+
+#[test]
+fn el_detalle_se_queda_abierto_al_lado_de_la_lista() {
+    let mut app = App::open(|db| {
+        expense(db, 1000, "UNO");
+        expense(db, 2000, "DOS");
+    });
+    app.go("movimientos").see("UNO");
+    row(&mut app, "UNO", CLICK);
+    let shows = |app: &mut App, who: &str| {
+        app.wait("el detalle", &format!("document.querySelector('.recategorize-drawer__merchant')?.textContent === '{who}'"));
+        assert_eq!(app.value("Comercio"), who);
+    };
+    shows(&mut app, "UNO");
+    // La lista sigue ahí: elegir otro cambia el detalle, y guardar no lo cierra.
+    row(&mut app, "DOS", CLICK);
+    shows(&mut app, "DOS");
+    app.fill("Comercio", "DOS CORREGIDO").click("Guardar cambios").see("Cambios guardados").see("Editar movimiento");
+
+    // Con algo a medio escribir, pregunta antes de perderlo.
+    app.fill("Monto", "99");
+    row(&mut app, "UNO", CLICK);
+    app.see("Hay cambios sin guardar").click("Cancelar");
+    assert_eq!(app.value("Monto"), "99");
+    app.go("resumen").see("Hay cambios sin guardar").click("Descartar cambios").see("Pendientes");
+    assert!(all(&app.db()).iter().all(|m| m.amount != Cents(9_900)));
+}
+
+#[test]
+fn el_boton_derecho_ofrece_lo_que_se_puede_hacer() {
+    let mut app = App::open(|db| {
+        expense(db, 1000, "UNO");
+        expense(db, 2000, "DOS");
+    });
+    app.go("movimientos").see("UNO");
+    row(&mut app, "UNO", RIGHT_CLICK);
+    app.click("No contabilizar");
+    app.until("uno excluido", |db| all(db).iter().filter(|m| m.excluded).count() == 1);
+    row(&mut app, "UNO", RIGHT_CLICK);
+    app.click("Volver a contar");
+    app.until("ninguno excluido", |db| all(db).iter().all(|m| !m.excluded));
+
+    row(&mut app, "DOS", RIGHT_CLICK);
+    app.click("Eliminar…").see("¿Eliminar este movimiento?").click("Eliminar").see("Movimiento eliminado");
+    app.click("Deshacer");
+    app.until("volvió", |db| all(db).len() == 2);
+
+    // Sobre algo elegido, vale para todo lo elegido.
+    app.check("Seleccionar UNO", true).check("Seleccionar DOS", true).see("2 seleccionados");
+    row(&mut app, "UNO", RIGHT_CLICK);
+    app.click("Marcar como revisado (2)");
+    app.until("los dos revisados", |db| all(db).iter().all(|m| m.reviewed));
 }

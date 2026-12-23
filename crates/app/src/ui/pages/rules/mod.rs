@@ -4,7 +4,7 @@ mod category_drawer;
 mod own_names;
 mod rule_drawer;
 
-use crate::ui::kit::{Badge, Button, Chip, SearchField, Variant};
+use crate::ui::kit::{cx, Badge, Button, Screen, SearchField, Variant};
 use crate::ui::pickers::{color_of, name_of};
 use crate::ui::state::{use_app, Route};
 use caudal_core::models::{Category, MovementKind};
@@ -36,17 +36,11 @@ pub fn plural(n: usize, one: &str, many: &str) -> String {
 pub fn Rules() -> Element {
     let app = use_app();
     rsx! {
-        div { class: "rules__page",
-            div { class: "rules__page-head",
-                h1 { "Categorías y reglas" }
-                p { class: "rules__lead",
-                    "Cuando un movimiento nuevo mencione la palabra clave, se le asigna la categoría automáticamente."
-                }
-                p { class: "rules__lead",
-                    "¿Apartas el diezmo, el ahorro u otro porcentaje? "
-                    button { r#type: "button", class: "rules__lead-link", onclick: move |_| app.go(Route::Allocations), "Configura tus apartados" }
-                    "."
-                }
+        Screen { title: "Categorías y reglas",
+            p { class: "screen__lead",
+                "Cuando un movimiento nuevo mencione la palabra clave, se le asigna la categoría automáticamente. ¿Apartas el diezmo, el ahorro u otro porcentaje? "
+                Button { variant: Variant::Link, onclick: move |_| app.go(Route::Allocations), "Configura tus apartados" }
+                "."
             }
             RuleSection {}
             CategorySection {}
@@ -108,6 +102,16 @@ fn RuleSection() -> Element {
             div { class: "rules__section-head",
                 h2 { "Reglas" }
                 div { class: "rules__section-head-actions",
+                    if total > SEARCH_FROM {
+                        SearchField {
+                            label: "Buscar por palabra clave o categoría",
+                            value: query(),
+                            oninput: move |v| {
+                                query.set(v);
+                                expanded.set(false);
+                            },
+                        }
+                    }
                     if total > 0 {
                         Button { variant: Variant::Secondary, onclick: move |_| apply(None), "Aplicar a movimientos sin categoría" }
                     }
@@ -115,16 +119,6 @@ fn RuleSection() -> Element {
                 }
             }
             p { class: "rules__help-note", "Si dos reglas coinciden, gana la más antigua. Editar una regla no cambia su antigüedad." }
-            if total > SEARCH_FROM {
-                SearchField {
-                    label: "Buscar por palabra clave o categoría",
-                    value: query(),
-                    oninput: move |v| {
-                        query.set(v);
-                        expanded.set(false);
-                    },
-                }
-            }
             ResultCount { query: query(), count: matches }
             div { class: "table__frame",
                 div { class: "table__scroll",
@@ -176,24 +170,21 @@ fn RuleSection() -> Element {
                                                 }
                                                 td {
                                                     div { class: "rules__row-actions",
-                                                        button {
-                                                            r#type: "button",
-                                                            class: "rules__action-link",
-                                                            aria_label: "Editar {r.keyword}",
+                                                        Button {
+                                                            variant: Variant::Link,
+                                                            label: "Editar {r.keyword}",
                                                             onclick: move |_| editing.set(Some(Some(edit.clone()))),
                                                             "Editar"
                                                         }
-                                                        button {
-                                                            r#type: "button",
-                                                            class: "rules__quiet-link",
-                                                            aria_label: "Aplicar {r.keyword} a movimientos sin categoría",
+                                                        Button {
+                                                            variant: Variant::Link,
+                                                            label: "Aplicar {r.keyword} a movimientos sin categoría",
                                                             onclick: move |_| apply(Some(run.clone())),
                                                             "Aplicar a sin categoría"
                                                         }
-                                                        button {
-                                                            r#type: "button",
-                                                            class: "rules__quiet-delete",
-                                                            aria_label: "Eliminar regla {r.keyword}",
+                                                        Button {
+                                                            variant: Variant::DangerLink,
+                                                            label: "Eliminar regla {r.keyword}",
                                                             onclick: move |_| {
                                                                 let id = id.clone();
                                                                 app.ask("Eliminar regla", question.clone(), "Eliminar", move || {
@@ -269,31 +260,33 @@ fn CategorySection() -> Element {
         section { class: "rules__section", aria_label: "Categorías",
             div { class: "rules__section-head",
                 h2 { "Categorías" }
-                Button { variant: Variant::Secondary, onclick: move |_| editing.set(Some(None)), "+ Nueva categoría" }
-            }
-            div { class: "rules__toolbar",
-                div { class: "rules__chip-row", role: "group", aria_label: "Tipo",
+                div { class: "segmented__group", role: "group", aria_label: "Tipo",
                     for (k, label) in filters {
-                        Chip {
+                        button {
                             key: "{label}",
-                            label: label.clone(),
-                            active: kind() == k,
+                            r#type: "button",
+                            class: cx(&[("segmented__option", true), ("segmented__active", kind() == k)]),
+                            aria_pressed: kind() == k,
                             onclick: move |_| {
                                 kind.set(k);
                                 expanded.set(false);
                             },
+                            "{label}"
                         }
                     }
                 }
-                if all.len() > SEARCH_FROM {
-                    SearchField {
-                        label: "Buscar por nombre",
-                        value: query(),
-                        oninput: move |v| {
-                            query.set(v);
-                            expanded.set(false);
-                        },
+                div { class: "rules__section-head-actions",
+                    if all.len() > SEARCH_FROM {
+                        SearchField {
+                            label: "Buscar por nombre",
+                            value: query(),
+                            oninput: move |v| {
+                                query.set(v);
+                                expanded.set(false);
+                            },
+                        }
                     }
+                    Button { variant: Variant::Secondary, onclick: move |_| editing.set(Some(None)), "+ Nueva categoría" }
                 }
             }
             ResultCount { query: query(), count: matches }
@@ -342,17 +335,15 @@ fn CategorySection() -> Element {
                                                 }
                                                 td {
                                                     div { class: "rules__row-actions",
-                                                        button {
-                                                            r#type: "button",
-                                                            class: "rules__action-link",
-                                                            aria_label: "Editar {c.name}",
+                                                        Button {
+                                                            variant: Variant::Link,
+                                                            label: "Editar {c.name}",
                                                             onclick: move |_| editing.set(Some(Some(edit.clone()))),
                                                             "Editar"
                                                         }
-                                                        button {
-                                                            r#type: "button",
-                                                            class: "rules__quiet-delete",
-                                                            aria_label: "Eliminar categoría {c.name}",
+                                                        Button {
+                                                            variant: Variant::DangerLink,
+                                                            label: "Eliminar categoría {c.name}",
                                                             onclick: move |_| {
                                                                 let id = id.clone();
                                                                 app.ask("Eliminar categoría", question.clone(), "Eliminar", move || {

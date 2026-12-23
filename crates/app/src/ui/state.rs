@@ -56,6 +56,20 @@ pub enum Range {
     All,
 }
 
+/// Lo que se pide desde el menú de la app o con su atajo.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    Go(Route),
+    NewMovement,
+    ExportCsv,
+    ExportPdf,
+    Search,
+    ToggleSidebar,
+    PreviousMonth,
+    NextMonth,
+    ThisMonth,
+}
+
 /// Algo que hacer más tarde. No es un `Callback` a propósito: esos mueren con el
 /// componente que los creó, y un "Deshacer" sigue a la vista después.
 pub type Action = Rc<dyn Fn()>;
@@ -87,6 +101,14 @@ pub struct App {
     pub route: Signal<Route>,
     pub notice: Signal<Option<Notice>>,
     pub confirm: Signal<Option<Confirm>>,
+    /// Fecha con la que se abre «Nuevo movimiento», si está abierto.
+    pub adding: Signal<Option<NaiveDate>>,
+    /// Hay algo escrito en el panel de detalle que todavía no se guarda.
+    pub unsaved: Signal<bool>,
+    /// Lo último que se pidió desde el menú, con su número de pedido.
+    command: Signal<Option<(u64, Command)>>,
+    /// Cuántos formularios o preguntas tapan la ventana.
+    pub sheets: Signal<usize>,
     next_id: CopyValue<u64>,
 }
 
@@ -100,6 +122,10 @@ impl App {
             route: Signal::new_in_scope(Route::default(), ScopeId::ROOT),
             notice: Signal::new_in_scope(None, ScopeId::ROOT),
             confirm: Signal::new_in_scope(None, ScopeId::ROOT),
+            adding: Signal::new_in_scope(None, ScopeId::ROOT),
+            unsaved: Signal::new_in_scope(false, ScopeId::ROOT),
+            command: Signal::new_in_scope(None, ScopeId::ROOT),
+            sheets: Signal::new_in_scope(0, ScopeId::ROOT),
             next_id: CopyValue::new_in_scope(0, ScopeId::ROOT),
         }
     }
@@ -163,12 +189,41 @@ impl App {
     }
 
     pub fn go(mut self, route: Route) {
-        self.route.set(route);
+        // Cambiar un filtro no cierra el detalle; cambiar de pantalla, sí.
+        let same = std::mem::discriminant(&*self.route.peek()) == std::mem::discriminant(&route);
+        if same {
+            self.route.set(route);
+        } else {
+            self.leave_unsaved(move || self.route.set(route.clone()));
+        }
+    }
+
+    /// Hace algo que cierra el detalle; si hay cambios sin guardar, pregunta antes.
+    pub fn leave_unsaved(self, mut then: impl FnMut() + 'static) {
+        if !*self.unsaved.peek() {
+            return then();
+        }
+        let then = std::cell::RefCell::new(then);
+        self.ask("Hay cambios sin guardar", "Lo que escribiste en el movimiento abierto se va a perder.", "Descartar cambios", move || {
+            let mut unsaved = self.unsaved;
+            unsaved.set(false);
+            then.borrow_mut()();
+        });
+    }
+
+    fn next_id(mut self) -> u64 {
+        *self.next_id.write() += 1;
+        *self.next_id.read()
+    }
+
+    /// Pide algo a la pantalla que esté abierta.
+    pub fn send(mut self, command: Command) {
+        let id = self.next_id();
+        self.command.set(Some((id, command)));
     }
 
     fn show(mut self, text: String, error: bool, action: Option<(String, Action)>) {
-        *self.next_id.write() += 1;
-        let id = *self.next_id.read();
+        let id = self.next_id();
         self.notice.set(Some(Notice { id, text, error, action }));
     }
     pub fn notify(self, text: impl Into<String>) {
@@ -200,4 +255,18 @@ impl App {
 
 pub fn use_app() -> App {
     use_context::<App>()
+}
+
+/// Atiende lo que se pide desde el menú mientras el componente esté a la vista.
+pub fn use_command(mut handler: impl FnMut(Command) + 'static) {
+    let app = use_app();
+    // Lo que se pidió antes de abrir esta pantalla no era para ella.
+    let mut seen = use_hook(|| CopyValue::new(app.command.peek().as_ref().map_or(0, |(id, _)| *id)));
+    use_effect(move || {
+        let Some((id, command)) = app.command.read().clone() else { return };
+        if id > *seen.peek() {
+            seen.set(id);
+            handler(command);
+        }
+    });
 }

@@ -1,0 +1,35 @@
+.segmented__group {
+  display: inline-flex;
+  height: var(--control);
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--color-pressed);
+}
+
+.segmented__option {
+  appearance: none;
+  flex: 1;
+  padding: 0 var(--spacing-md);
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--color-primary-ink);
+  font-size: var(--font-size-body);
+  white-space: nowrap;
+}
+
+.segmented__option:hover:not(.segmented__active) {
+  background: var(--color-hover);
+}
+
+.segmented__active {
+  background: var(--color-thumb);
+  box-shadow: 0 1px 2px var(--color-shadow);
+  font-weight: var(--font-weight-button);
+}
+
+/* En un formulario ocupa el ancho de los demás campos. */
+.drawer__body .segmented__group,
+.inspector__body .segmented__group {
+  display: flex;
+}

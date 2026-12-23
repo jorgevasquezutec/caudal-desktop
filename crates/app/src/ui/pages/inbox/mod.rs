@@ -6,17 +6,16 @@ mod files;
 mod mail;
 mod proposals;
 
-use crate::ui::kit::PageHead;
+use crate::ui::kit::Screen;
 use dioxus::prelude::*;
 
 #[component]
 pub fn Inbox() -> Element {
     rsx! {
-        div { class: "gmail__page",
-            PageHead {
-                title: "Conexiones",
-                lead: "Trae tus movimientos desde tus archivos y correos. Se leen en esta computadora; solo lo que Caudal no entienda pasa a tu agente, si tú quieres.",
-            }
+        Screen {
+            title: "Conexiones",
+            lead: "Trae tus movimientos desde tus archivos y correos. Se leen en esta computadora; solo lo que Caudal no entienda pasa a tu agente, si tú quieres.",
+            narrow: true,
             proposals::Proposals {}
             documents::Waiting {}
             files::Files {}

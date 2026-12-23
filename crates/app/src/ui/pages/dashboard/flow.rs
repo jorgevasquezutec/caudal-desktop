@@ -101,8 +101,7 @@ pub fn MoneyFlowCard(currency: Currency, period: Period, flow: MoneyFlow, catego
     };
 
     rsx! {
-        Card {
-            h2 { class: "insights__card-title", "Adónde fue tu dinero" }
+        Card { title: "Adónde fue tu dinero",
             p { class: "insights__headline", "{sentence}" }
             div {
                 class: "insights__flow",

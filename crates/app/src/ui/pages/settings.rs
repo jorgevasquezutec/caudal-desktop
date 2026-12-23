@@ -2,7 +2,7 @@
 
 use crate::jobs::{mail, upkeep};
 use crate::ui::files::{copy, pick, save_path};
-use crate::ui::kit::{Button, Card, Checkbox, PageHead, TextField, Variant};
+use crate::ui::kit::{Button, Card, Checkbox, Screen, TextField, Variant};
 use crate::ui::pages::assistant::{Missing, VoiceDownload};
 use crate::ui::state::{use_app, App};
 use crate::ui::work::{use_work, Found, AUTO, UNASKED};
@@ -15,8 +15,7 @@ use std::path::PathBuf;
 #[component]
 pub fn Settings() -> Element {
     rsx! {
-        div { class: "gmail__page",
-            PageHead { title: "Ajustes" }
+        Screen { title: "Ajustes", narrow: true,
             Agents {}
             Talk {}
             Terminal {}
@@ -54,7 +53,7 @@ fn Agents() -> Element {
                             AgentOption { key: "{f.installed.key()}", chosen: current == Some(f.installed.key()), found: f }
                         }
                     }
-                    button { r#type: "button", class: "asistente__link settings__start", onclick: move |_| async move { work.look_for_agents().await }, "Buscar otra vez" }
+                    Button { variant: Variant::Link, onclick: move |_| async move { work.look_for_agents().await }, "Buscar otra vez" }
                 } else {
                     p { class: "gmail__lead", role: "status", "Buscando tus agentes…" }
                 }
@@ -125,9 +124,8 @@ fn Talk() -> Element {
                 if let Some(done) = download {
                     VoiceDownload { done, work }
                 } else if own {
-                    button {
-                        r#type: "button",
-                        class: "asistente__link settings__start",
+                    Button {
+                        variant: Variant::Link,
                         onclick: move |_| {
                             if let Err(e) = caudal_voice::remove(&app.data_dir()) {
                                 app.error(format!("No se pudo quitar: {e}"));
@@ -137,7 +135,7 @@ fn Talk() -> Element {
                         "Quitar el modelo de voz"
                     }
                 } else {
-                    button { r#type: "button", class: "asistente__link settings__start", onclick: move |_| work.download_voice(), "Bajar el modelo de voz" }
+                    Button { variant: Variant::Link, onclick: move |_| work.download_voice(), "Bajar el modelo de voz" }
                 }
             }
         }
@@ -166,10 +164,9 @@ fn Terminal() -> Element {
                         rsx! {
                             div { key: "{agent.binary()}", class: "settings__command",
                                 code { "{text}" }
-                                button {
-                                    r#type: "button",
-                                    class: "asistente__link",
-                                    aria_label: "Copiar el comando de {agent.name()}",
+                                Button {
+                                    variant: Variant::Link,
+                                    label: "Copiar el comando de {agent.name()}",
                                     onclick: move |_| copy(app, &text),
                                     "Copiar"
                                 }
@@ -217,15 +214,13 @@ fn GmailCredential() -> Element {
                     }
                     p { class: "gmail__lead", "Si vas a conectar más de un Gmail, la pantalla de consentimiento debe ser «External», con cada dirección como usuario de prueba y la app publicada: en modo de prueba, el permiso caduca a los 7 días." }
                     div { class: "settings__links",
-                        button {
-                            r#type: "button",
-                            class: "asistente__link",
+                        Button {
+                            variant: Variant::Link,
                             onclick: move |_| { let _ = crate::opener::open("https://console.cloud.google.com/auth/overview/personal"); },
                             "Abrir Google Cloud"
                         }
-                        button {
-                            r#type: "button",
-                            class: "asistente__link",
+                        Button {
+                            variant: Variant::Link,
                             onclick: move |_| { let _ = crate::opener::open("https://console.cloud.google.com/apis/library/gmail.googleapis.com"); },
                             "Abrir la API de Gmail"
                         }
@@ -265,9 +260,8 @@ fn OutlookCredential() -> Element {
                         li { "Ahí mismo, pon «Allow public client flows» en «Yes»." }
                         li { "Copia aquí el «Application (client) ID». No hace falta ningún secreto." }
                     }
-                    button {
-                        r#type: "button",
-                        class: "asistente__link",
+                    Button {
+                        variant: Variant::Link,
                         onclick: move |_| { let _ = crate::opener::open("https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"); },
                         "Abrir Microsoft Entra"
                     }
@@ -408,10 +402,9 @@ fn Data() -> Element {
                                     rsx! {
                                         li { key: "{name}", class: "gmail__issuer-row",
                                             span { class: "gmail__connection-meta", "{name}" }
-                                            button {
-                                                r#type: "button",
-                                                class: "gmail__disconnect-btn",
-                                                aria_label: "Restaurar {name}",
+                                            Button {
+                                                variant: Variant::DangerLink,
+                                                label: "Restaurar {name}",
                                                 onclick: move |_| restore(app, path.clone()),
                                                 "Restaurar"
                                             }

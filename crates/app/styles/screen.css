@@ -1,0 +1,176 @@
+/* Una pantalla: barra de herramientas fija, contenido que se desplaza debajo y,
+   si hace falta, un panel de detalle al costado y una barra al pie. */
+.screen__screen {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.screen__bar {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  height: var(--bar);
+  padding: 0 var(--spacing-lg) 0 var(--spacing-md);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* Sin barra lateral, los botones de la ventana de macOS caen sobre esta barra. */
+.window__mac .sidebar__collapsed + .layout__main .screen__bar {
+  padding-left: 80px;
+}
+
+/* Lo que queda libre de la barra mueve la ventana. */
+.screen__grip {
+  position: absolute;
+  inset: 0;
+}
+
+.screen__bar > :not(.screen__grip) {
+  position: relative;
+}
+
+.screen__title {
+  flex: none;
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-title);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.screen__tools {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin-left: var(--spacing-sm);
+}
+
+.screen__actions {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin-left: auto;
+}
+
+/* Es lo primero que cede cuando la ventana se angosta. */
+.screen__search {
+  flex: 0 1 220px;
+  min-width: 90px;
+}
+
+.screen__tools:empty,
+.screen__actions:empty,
+.screen__strip:empty {
+  display: none;
+}
+
+.screen__strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  padding: var(--spacing-xs) var(--spacing-lg);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.screen__middle {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.screen__body {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--spacing-lg) var(--spacing-xl) var(--spacing-xl);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+}
+
+.screen__body > * {
+  flex: none;
+}
+
+.screen__flush {
+  padding: 0;
+  gap: 0;
+  background: var(--color-surface);
+}
+
+/* Formularios y textos no ganan nada con todo el ancho. */
+.screen__narrow > * {
+  width: 100%;
+  max-width: 720px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.screen__lead {
+  max-width: 96ch;
+  color: var(--color-secondary-ink);
+  text-wrap: pretty;
+}
+
+.screen__narrow > .screen__lead {
+  max-width: 720px;
+}
+
+.screen__flush > .screen__lead {
+  margin: 0;
+  padding: var(--spacing-md) var(--spacing-lg);
+}
+
+.screen__foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs) var(--spacing-xl);
+  min-height: 30px;
+  padding: var(--spacing-xs) var(--spacing-lg);
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--font-size-caption);
+  color: var(--color-secondary-ink);
+}
+
+/* Botón de solo ícono, para la barra. */
+.icon-button__button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control);
+  height: var(--control);
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-secondary-ink);
+}
+
+.icon-button__button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.icon-button__button:hover:not(:disabled) {
+  background: var(--color-hover);
+  color: var(--color-primary-ink);
+}
+
+.icon-button__button:active:not(:disabled) {
+  background: var(--color-pressed);
+}
+
+.icon-button__button:disabled {
+  opacity: 0.4;
+}

@@ -108,9 +108,8 @@ pub fn PaymentDrawer(receivable: Receivable, onclose: EventHandler<()>) -> Eleme
                         ProviderField { value: provider(), known: providers, onchange: move |v| provider.set(v) }
                     }
                 } else {
-                    button {
-                        r#type: "button",
-                        class: "por-cobrar__link por-cobrar__drawer-link",
+                    Button {
+                        variant: Variant::Link,
                         onclick: move |_| by_hand.set(true),
                         "No está: registrarlo a mano (efectivo, o un banco que no avisa)"
                     }
@@ -118,9 +117,8 @@ pub fn PaymentDrawer(receivable: Receivable, onclose: EventHandler<()>) -> Eleme
                 if show_others() {
                     Candidates { title: "Otros ingresos de esas fechas, sin vincular", items: others, remaining, today, onpick: link }
                 } else if !others.is_empty() {
-                    button {
-                        r#type: "button",
-                        class: "por-cobrar__link por-cobrar__drawer-link",
+                    Button {
+                        variant: Variant::Link,
                         onclick: move |_| show_others.set(true),
                         "¿Llegó con otro nombre? Ver {several} de esas fechas"
                     }
