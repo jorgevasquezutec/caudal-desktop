@@ -306,9 +306,10 @@ fn classify(
             Some(end) => l.date <= end,
             None => c.date == l.date,
         },
-        // De otra cuenta tuya en el mismo banco.
-        Some(_) => account.is_none() || c.account.is_none(),
-        None => match c.posted.filter(|_| account.is_some() && c.account.as_deref() == account) {
+        // Ya se sabe que es de otra cuenta tuya en el mismo banco.
+        Some(_) => c.account.is_none(),
+        None => match c.posted {
+            Some(_) if c.account.is_some() && c.account.as_deref() != account => false,
             // La tabla puede traer el día de la operación, y el PDF el del proceso.
             Some(day) if s.table => (0..=6).contains(&(day - l.date).num_days()),
             Some(day) => day == l.date,
@@ -876,6 +877,19 @@ mod tests {
         assert_eq!((r.existing, r.fees, r.new_lines.len()), (2, 0, 1));
         assert_eq!(r.new_lines[0].date, d("2026-01-10"));
         assert_eq!(accounts::list(&db).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn dos_cuentas_del_mismo_banco_no_se_quitan_operaciones() {
+        let db = Db::in_memory().unwrap();
+        has(&db, "2026-01-10", -2_500, Some("BCP"), "Tambo");
+        let first = statement(AccountBank::Bcp, &[("2026-01-10", "TAMBO", -2_500), ("2026-01-12", "LUZ", -7_000)]);
+        assert_eq!(import(&db, &first).unwrap().created, 1);
+        let second = AccountStatement { account: "191-00000000-0-99".into(), ..first };
+        let r = import(&db, &second).unwrap();
+        assert_eq!((r.existing, new_ones(&r)), (0, vec!["TAMBO", "LUZ"]));
+        assert_eq!(accounts::list(&db).unwrap().len(), 2);
+        assert_eq!(import(&db, &second).unwrap().created, 0);
     }
 
     #[test]

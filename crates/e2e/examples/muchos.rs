@@ -3,8 +3,10 @@
 //! `CAUDAL_E2E_RELEASE=1 cargo run --release -p caudal-e2e --example muchos -- 50000`
 
 use caudal_core::models::MovementKind;
-use caudal_core::money::Cents;
-use caudal_core::services::categories;
+use caudal_core::dates::Period;
+use caudal_core::money::{Cents, Currency};
+use caudal_core::services::accounts::{self, AccountKind, BalanceSource, Input};
+use caudal_core::services::{budgets, categories};
 use caudal_core::services::movements::{self, NewMovement};
 use caudal_core::Db;
 use chrono::Duration;
@@ -20,6 +22,15 @@ fn seed(db: &Db, n: i64) {
     let of = |kind| all.iter().filter(|c| c.kind == kind).map(|c| c.id.clone()).collect::<Vec<_>>();
     let (spend, earn) = (of(MovementKind::Expense), of(MovementKind::Income));
     db.tx(|| {
+        // Dos cuentas que se siguen desde el principio, y un presupuesto por categoría.
+        for bank in ["BCP", "Interbank"] {
+            let account = accounts::create(db, &Input { provider: Some(bank.into()), ..Input::new(bank, AccountKind::Bank) }, &[])?;
+            accounts::check(db, &account.id, Currency::Pen, db.now() - Duration::days(3660), Cents(0), BalanceSource::Manual)?;
+        }
+        let since = Period::of_date(db.today()).shift(-24);
+        for id in &spend {
+            budgets::set(db, Some(id), Currency::Pen, Cents(100_000), true, since)?;
+        }
         for i in 0..n {
             let (kind, list) = if i % 40 == 0 { (MovementKind::Income, &earn) } else { (MovementKind::Expense, &spend) };
             movements::insert(db, NewMovement {
@@ -60,7 +71,7 @@ fn main() {
     let go = |id: &str| format!("document.getElementById('nav-{id}').click()");
     let title = |t: &str| format!("return document.querySelector('h1')?.innerText.includes('{t}') ?? false");
     let click = |text: &str| format!("e2e.click('{text}', true)");
-    for (id, heading) in [("movimientos", "Movimientos"), ("resumen", ""), ("impuestos", "Pagos a cuenta"), ("apartados", ""), ("movimientos", "Movimientos")] {
+    for (id, heading) in [("movimientos", "Movimientos"), ("resumen", ""), ("impuestos", "Pagos a cuenta"), ("apartados", ""), ("cuentas", "Cuentas"), ("presupuesto", "Presupuesto"), ("movimientos", "Movimientos")] {
         time(id, &go(id), &title(heading));
     }
     time("movimientos: abrir las fechas", "e2e.click('Fechas:')", "return e2e.has('Todas las fechas')");
