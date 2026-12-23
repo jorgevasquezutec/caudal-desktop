@@ -121,7 +121,13 @@ fn heading(d: &Document) -> Value {
 /// Con qué nombre firma el agente que está conectado.
 fn agent_name(ctx: &RequestContext<RoleServer>) -> Option<String> {
     let name = ctx.client_info()?.name;
-    let known = [("claude", "Claude Code"), ("codex", "Codex"), ("gemini", "Gemini CLI"), ("ollama", "Ollama")];
+    let known = [
+        ("claude", "Claude Code"),
+        ("codex", "Codex"),
+        ("antigravity", "Antigravity CLI"),
+        ("gemini", "Gemini CLI"),
+        ("ollama", "Ollama"),
+    ];
     let found = known.iter().find(|(id, _)| name.to_lowercase().contains(id));
     Some(found.map_or_else(|| name.chars().take(40).collect(), |(_, title)| (*title).to_owned()))
 }

@@ -1,12 +1,12 @@
 //! Abre la app con datos inventados y guarda una captura de una sección:
 //! `cargo run -p caudal-e2e --example mirar -- movimientos salida.png ["js opcional"]`
-//! Con `CAUDAL_CLAUDE`, `CAUDAL_CODEX` o `CAUDAL_GEMINI`, usa ese agente.
+//! Con `CAUDAL_CLAUDE`, `CAUDAL_CODEX`, `CAUDAL_AGY` o `CAUDAL_GEMINI`, usa ese agente.
 
 fn main() {
     let mut args = std::env::args().skip(1);
     let section = args.next().unwrap_or_else(|| "resumen".into());
     let out = args.next().unwrap_or_else(|| format!("{section}.png"));
-    let agents: Vec<(&str, String)> = ["CAUDAL_CLAUDE", "CAUDAL_CODEX", "CAUDAL_GEMINI"]
+    let agents: Vec<(&str, String)> = ["CAUDAL_CLAUDE", "CAUDAL_CODEX", "CAUDAL_AGY", "CAUDAL_GEMINI"]
         .into_iter()
         .filter_map(|name| Some((name, std::env::var(name).ok()?)))
         .collect();

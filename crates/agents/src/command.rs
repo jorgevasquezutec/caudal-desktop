@@ -30,6 +30,10 @@ decision = "allow"
 priority = 950
 "#;
 
+/// Por si algo se le ofreciera a pesar de su lista cerrada: nada fuera de Caudal.
+/// Sin nadie a quien preguntarle, lo que no está permitido aquí se niega.
+const ANTIGRAVITY_SETTINGS: &str = r#"{"agentMode":"","toolPermission":"request-review","allowNonWorkspaceAccess":false,"permissions":{"allow":["mcp(caudal/*)"],"deny":["command(*)","read_file(*)","write_file(*)","read_url(*)","execute_url(*)"]}}"#;
+
 pub fn mcp_args(r: &Request) -> Vec<&str> {
     match &r.access {
         Access::Read => vec!["mcp", "--solo-lectura"],
@@ -54,7 +58,8 @@ pub fn work_dir(r: &Request) -> io::Result<PathBuf> {
     Ok(dir)
 }
 
-pub fn build(r: &Request) -> io::Result<Command> {
+/// `tools`: las de Caudal, como las describe `server::Caudal::tools`.
+pub fn build(r: &Request, tools: &[Value]) -> io::Result<Command> {
     let dir = work_dir(r)?;
     let mut c = find::command(&r.installed.path);
     c.current_dir(&dir).env("NO_COLOR", "1");
@@ -68,6 +73,7 @@ pub fn build(r: &Request) -> io::Result<Command> {
     match r.installed.agent {
         Agent::Claude => claude(r, &mut c),
         Agent::Codex => codex(r, &mut c),
+        Agent::Antigravity => antigravity(r, &mut c, &dir, tools)?,
         Agent::Gemini => gemini(r, &mut c, &dir)?,
         // No tiene programa: habla con él `ollama::run`.
         Agent::Ollama => return Err(io::ErrorKind::Unsupported.into()),
@@ -78,7 +84,10 @@ pub fn build(r: &Request) -> io::Result<Command> {
 /// Lo que se le escribe. Va por la entrada estándar: como argumento lo vería
 /// cualquier programa de la computadora.
 pub fn prompt(r: &Request) -> String {
-    r.prompt.clone()
+    match r.installed.agent {
+        Agent::Antigravity => format!("{}\n", json!({"event": "user", "message": {"content": r.prompt}})),
+        _ => r.prompt.clone(),
+    }
 }
 
 fn claude(r: &Request, c: &mut Command) {
@@ -118,6 +127,42 @@ fn codex(r: &Request, c: &mut Command) {
     c.arg("-");
 }
 
+/// Sus permisos no bastan: aun negándolo todo, el modelo ve los otros servidores de la
+/// persona. Un agente propio que trae su servidor y ninguna herramienta más, no.
+fn antigravity(r: &Request, c: &mut Command, dir: &std::path::Path, tools: &[Value]) -> io::Result<()> {
+    // Un archivo por clase de encargo: el chat y los documentos pueden ir a la vez.
+    let name = match r.access {
+        Access::Read => "caudal-consulta",
+        Access::Propose => "caudal-documentos",
+        Access::Chat(_) => "caudal-chat",
+    };
+    let agents = dir.join(".agents").join("agents");
+    std::fs::create_dir_all(&agents)?;
+    let mut caudal = server(r);
+    caudal["name"] = json!("caudal");
+    // Si no, a veces espera que el modelo lea cómo se usan en un archivo, que tiene negado.
+    let names = tools.iter().filter_map(|t| t.pointer("/function/name")?.as_str());
+    caudal["tools"] = names.map(|name| (name.to_owned(), json!({"eager": true}))).collect();
+    // Un valor en JSON también es YAML válido.
+    let head = [
+        ("name", json!(name)),
+        ("description", json!("Asistente de Caudal")),
+        ("tools", json!([])),
+        ("excludeDefaultComponents", json!(true)),
+        ("subagent", json!(false)),
+        ("mcpServers", json!([caudal])),
+    ];
+    let head: String = head.iter().map(|(key, value)| format!("{key}: {value}\n")).collect();
+    std::fs::write(agents.join(format!("{name}.md")), format!("---\n{head}---\n\n{}\n", r.system))?;
+    // Con el servidor que comparte entre ventanas, seguiría vivo el Caudal de otro encargo.
+    c.args(["--no-server", "--input-format", "stream-json", "--output-format", "stream-json"])
+        .args(["--agent", name, "--settings", ANTIGRAVITY_SETTINGS]);
+    if let Some(id) = &r.session {
+        c.args(["--conversation", id]);
+    }
+    Ok(())
+}
+
 fn gemini(r: &Request, c: &mut Command, dir: &std::path::Path) -> io::Result<()> {
     let config = dir.join(".gemini");
     std::fs::create_dir_all(&config)?;
@@ -136,4 +181,43 @@ fn gemini(r: &Request, c: &mut Command, dir: &std::path::Path) -> io::Result<()>
         c.args(["--resume", id]);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn antigravity_solo_recibe_lo_de_caudal() {
+        let dir = tempfile::tempdir().unwrap();
+        let request = Request {
+            installed: find::Installed { agent: Agent::Antigravity, path: "/x/agy".into(), model: None },
+            caudal: "/x/con espacio/caudal".into(),
+            data_dir: dir.path().into(),
+            access: Access::Chat("t1".into()),
+            system: "Eres el asistente.\n---\nBreve.".into(),
+            prompt: "¿cuánto\ngasté?".into(),
+            session: Some("a1".into()),
+            timeout: std::time::Duration::from_secs(1),
+        };
+        let command = build(&request, &[json!({"function": {"name": "resumen_mes"}})]).unwrap();
+        let args: Vec<_> = command.as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert!(args.windows(2).any(|a| a == ["--agent", "caudal-chat"]) && args.windows(2).any(|a| a == ["--conversation", "a1"]));
+        assert!(!args.iter().any(|a| a.contains("gasté")), "lo vería cualquier programa: {args:?}");
+        assert_eq!(prompt(&request).lines().count(), 1, "un mensaje por línea");
+
+        let agent = std::fs::read_to_string(dir.path().join("agente/.agents/agents/caudal-chat.md")).unwrap();
+        let (head, body) = agent.strip_prefix("---\n").unwrap().split_once("\n---\n").unwrap();
+        assert_eq!(body.trim(), request.system);
+        let value = |key: &str| -> Value {
+            let line = head.lines().find_map(|l| l.strip_prefix(&format!("{key}: "))).unwrap();
+            serde_json::from_str(line).unwrap()
+        };
+        assert_eq!((value("tools"), value("excludeDefaultComponents")), (json!([]), json!(true)));
+        let servers = value("mcpServers");
+        assert_eq!(servers.as_array().unwrap().len(), 1);
+        assert_eq!(servers[0]["args"], json!(["mcp", "--conversacion", "t1"]));
+        assert_eq!(servers[0]["tools"], json!({"resumen_mes": {"eager": true}}));
+        assert!(serde_json::from_str::<Value>(ANTIGRAVITY_SETTINGS).is_ok());
+    }
 }

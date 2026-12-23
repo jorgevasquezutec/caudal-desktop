@@ -1,4 +1,5 @@
-//! `cargo run -p caudal-agents --example preguntar -- <claude|codex|gemini|ollama:modelo> <caudal> <datos> <leer|proponer|respuesta> "pregunta" [sesión]`
+//! `cargo run -p caudal-agents --example preguntar -- <claude|codex|agy|gemini|ollama:modelo> <caudal> <datos> <leer|proponer|respuesta> "pregunta" [sesión]`
+//! `CAUDAL_SISTEMA` cambia las instrucciones con que trabaja.
 
 use caudal_agents::{find_all, run, Access, Request};
 
@@ -16,7 +17,8 @@ async fn main() {
             "proponer" => Access::Propose,
             turn => Access::Chat(turn.into()),
         },
-        system: "Responde en español, breve. Usa las herramientas de Caudal para cualquier cifra.".into(),
+        system: std::env::var("CAUDAL_SISTEMA")
+            .unwrap_or("Responde en español, breve. Usa las herramientas de Caudal para cualquier cifra.".into()),
         prompt: args[4].clone(),
         session: args.get(5).cloned(),
         timeout: std::time::Duration::from_secs(240),

@@ -150,7 +150,7 @@ fn Terminal() -> Element {
     let command = |agent: Agent| {
         let quoted = format!("'{}'", program.replace('\'', r"'\''"));
         match agent {
-            Agent::Gemini => format!("gemini mcp add caudal {quoted} mcp"),
+            Agent::Antigravity | Agent::Gemini => format!("{} mcp add caudal {quoted} mcp", agent.binary()),
             other => format!("{} mcp add caudal -- {quoted} mcp", other.binary()),
         }
     };

@@ -26,8 +26,11 @@ fn copiar_el_comando_para_la_terminal() {
     app.go("ajustes").click("Copiar el comando de Claude Code");
     let command = app.copied();
     assert!(command.starts_with("claude mcp add caudal -- '/") && command.ends_with("/caudal' mcp"), "{command}");
-    app.see("Copiado").click("Copiar el comando de Gemini CLI");
-    assert!(app.copied().starts_with("gemini mcp add caudal '/"));
+    for (name, start) in [("Gemini CLI", "gemini mcp add caudal '/"), ("Antigravity CLI", "agy mcp add caudal '/")] {
+        app.see("Copiado").click(&format!("Copiar el comando de {name}"));
+        let command = app.copied();
+        assert!(command.starts_with(start) && command.ends_with("/caudal' mcp"), "{command}");
+    }
 }
 
 #[test]

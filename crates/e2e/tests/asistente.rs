@@ -22,7 +22,7 @@ fn spent(app: &App) -> String {
 #[test]
 fn sin_agente_explica_como_conseguir_uno() {
     let mut app = App::open(demo);
-    app.go("asistente").see("Falta un agente").see("Claude Code").see("Codex").see("Gemini CLI");
+    app.go("asistente").see("Falta un agente").see("Claude Code").see("Codex").see("Antigravity CLI").see("Gemini CLI");
     app.click("Cómo instalar Codex");
     assert!(app.opened().starts_with("https://developers.openai.com/"));
 }

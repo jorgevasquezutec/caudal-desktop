@@ -18,7 +18,7 @@ use std::process::ExitCode;
 const HELP: &str = "Caudal: finanzas personales en tu computadora
 
   caudal                      abre la aplicación
-  caudal mcp                  servidor MCP para tu agente (Claude Code, Codex, Gemini...)
+  caudal mcp                  servidor MCP para tu agente (Claude Code, Codex, Antigravity...)
   caudal mcp --solo-lectura   lo mismo, sin leer documentos ni dejar propuestas
   caudal importar-web <respaldo> [--correo tu@correo.com]
                               trae tus cuentas desde un respaldo de la versión web

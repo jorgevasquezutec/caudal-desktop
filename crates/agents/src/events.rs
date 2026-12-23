@@ -11,6 +11,8 @@ pub struct Reader {
     streamed: bool,
     /// Gemini manda trozos seguidos del mismo mensaje.
     in_message: bool,
+    /// El último paso de Antigravity ya contado: cada uno llega varias veces.
+    step: Option<u64>,
     ended: Option<Result<(), String>>,
     too_many_steps: bool,
 }
@@ -19,7 +21,7 @@ fn text<'a>(v: &'a Value, path: &str) -> Option<&'a str> {
     v.pointer(path)?.as_str().filter(|s| !s.is_empty())
 }
 
-/// "mcp__caudal__resumen_mes" (Claude) y "mcp_caudal_resumen_mes" (Gemini).
+/// "mcp__caudal__resumen_mes" (Claude) y "mcp_caudal_resumen_mes" (Gemini y Antigravity).
 fn tool(name: &str) -> Event {
     let short = name.strip_prefix("mcp__caudal__").or_else(|| name.strip_prefix("mcp_caudal_")).unwrap_or(name);
     Event::Tool(short.into())
@@ -27,7 +29,7 @@ fn tool(name: &str) -> Event {
 
 impl Reader {
     pub fn new(agent: Agent) -> Self {
-        Self { agent, wrote: false, streamed: false, in_message: false, ended: None, too_many_steps: false }
+        Self { agent, wrote: false, streamed: false, in_message: false, step: None, ended: None, too_many_steps: false }
     }
 
     pub fn line(&mut self, line: &str) -> Vec<Event> {
@@ -36,6 +38,7 @@ impl Reader {
         match self.agent {
             Agent::Claude => self.claude(&v),
             Agent::Codex => self.codex(&v),
+            Agent::Antigravity => self.antigravity(&v),
             Agent::Gemini => self.gemini(&v),
             Agent::Ollama => vec![],
         }
@@ -114,6 +117,38 @@ impl Reader {
             // Puede ser un reintento: solo cuenta si después no termina bien.
             (Some("error"), _) => {
                 self.end(false, text(v, "/message"));
+                vec![]
+            }
+            _ => vec![],
+        }
+    }
+
+    fn antigravity(&mut self, v: &Value) -> Vec<Event> {
+        let step = v.pointer("/step_update/step_index").and_then(Value::as_u64);
+        match (text(v, "/event"), text(v, "/step_update/step_type")) {
+            (Some("init"), _) => {
+                text(v, "/conversation_id").map(|id| Event::Session(id.into())).into_iter().collect()
+            }
+            (Some("step_update"), Some("tool")) if step != self.step => {
+                self.step = step;
+                let name = text(v, "/step_update/tool_info/parameters/ToolName").or(text(v, "/step_update/tool_name"));
+                name.map(tool).into_iter().collect()
+            }
+            (Some("step_update"), Some("agent_response")) => {
+                let Some(t) = text(v, "/step_update/text_delta") else { return vec![] };
+                let mut out = vec![];
+                if step != self.step {
+                    if t.trim().is_empty() {
+                        return vec![];
+                    }
+                    self.step = step;
+                    out = self.block();
+                }
+                out.push(Event::Text(t.into()));
+                out
+            }
+            (Some("result"), _) => {
+                self.end(text(v, "/result/status") == Some("SUCCESS"), text(v, "/result/error"));
                 vec![]
             }
             _ => vec![],
@@ -249,6 +284,31 @@ mod tests {
         ]);
         assert!(events.contains(&Event::Tool("por_cobrar".into())));
         assert_eq!((answer(&events).as_str(), r.finish(true, "")), ("Uno\n\nDos", Ok(())));
+    }
+
+    #[test]
+    fn antigravity_un_parrafo_por_paso() {
+        let (events, r) = read(Agent::Antigravity, &[
+            r#"{"event":"init","conversation_id":"a1","init":{"tools":["run_command"]}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":0,"state":"DONE","step_type":"user_input"}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"\n"}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"mcp_caudal_resumen_mes"}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_name":"mcp_caudal_resumen_mes"}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":3,"state":"ACTIVE","step_type":"agent_response","text_delta":"Un"}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"o"}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":5,"state":"DONE","step_type":"agent_response","text_delta":"Dos"}}"#,
+            r#"{"event":"result","result":{"status":"SUCCESS","response":"Dos"}}"#,
+        ]);
+        assert_eq!(events[..2], [Event::Session("a1".into()), Event::Tool("resumen_mes".into())]);
+        assert_eq!(events.iter().filter(|e| matches!(e, Event::Tool(_))).count(), 1);
+        assert_eq!((answer(&events).as_str(), r.finish(true, "")), ("Uno\n\nDos", Ok(())));
+        // Sale con 0 aunque haya fallado: manda lo que dice al terminar.
+        let fail = |error: &str| {
+            let line = format!(r#"{{"event":"result","result":{{"status":"ERROR","error":"{error}"}}}}"#);
+            read(Agent::Antigravity, &[&line]).1.finish(true, "").unwrap_err()
+        };
+        assert_eq!(fail("authentication required"), Failure::NotSignedIn(Agent::Antigravity));
+        assert_eq!(fail("quota exceeded"), Failure::LimitReached(Agent::Antigravity));
     }
 
     #[test]

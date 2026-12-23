@@ -26,18 +26,21 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 pub enum Agent {
     Claude,
     Codex,
+    /// Antigravity CLI: el que Google ofrece hoy para cuentas personales.
+    Antigravity,
     Gemini,
     /// Un modelo de la propia computadora. No tiene programa que abrir.
     Ollama,
 }
 
 impl Agent {
-    pub const ALL: [Agent; 4] = [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Ollama];
+    pub const ALL: [Agent; 5] = [Agent::Claude, Agent::Codex, Agent::Antigravity, Agent::Gemini, Agent::Ollama];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Claude => "Claude Code",
             Self::Codex => "Codex",
+            Self::Antigravity => "Antigravity CLI",
             Self::Gemini => "Gemini CLI",
             Self::Ollama => "Ollama",
         }
@@ -47,6 +50,7 @@ impl Agent {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Antigravity => "agy",
             Self::Gemini => "gemini",
             Self::Ollama => "ollama",
         }
@@ -56,7 +60,7 @@ impl Agent {
         match self {
             Self::Claude => Some("Anthropic"),
             Self::Codex => Some("OpenAI"),
-            Self::Gemini => Some("Google"),
+            Self::Antigravity | Self::Gemini => Some("Google"),
             Self::Ollama => None,
         }
     }
@@ -64,6 +68,7 @@ impl Agent {
         match self {
             Self::Claude => "https://claude.com/claude-code",
             Self::Codex => "https://developers.openai.com/codex/cli",
+            Self::Antigravity => "https://antigravity.google/docs/install",
             Self::Gemini => "https://geminicli.com",
             Self::Ollama => "https://ollama.com/download",
         }
@@ -72,6 +77,7 @@ impl Agent {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex login",
+            Self::Antigravity => "agy login",
             Self::Gemini => "gemini",
             Self::Ollama => "ollama serve",
         }
@@ -159,7 +165,12 @@ pub async fn run(request: &Request, mut on_event: impl FnMut(Event)) -> Result<(
         return tokio::time::timeout(request.timeout, work).await.map_err(|_| Failure::TimedOut)?;
     }
     let other = |e: std::io::Error| Failure::Other(e.to_string());
-    let mut command = command::build(request).map_err(other)?;
+    // Antigravity pide nombrar las que quiere tener a mano desde el principio.
+    let tools = match request.installed.agent {
+        Agent::Antigravity => server::Caudal::open(request).await.map_err(other)?.tools().await.map_err(other)?,
+        _ => vec![],
+    };
+    let mut command = command::build(request, &tools).map_err(other)?;
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     #[cfg(unix)]
     command.process_group(0);

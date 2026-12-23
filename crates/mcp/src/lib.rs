@@ -1,5 +1,5 @@
 //! Servidor MCP de Caudal: lo que ve y puede hacer el agente de cada persona
-//! (Claude Code, Codex, Gemini o cualquier otro que hable MCP).
+//! (Claude Code, Codex, Antigravity o cualquier otro que hable MCP).
 //!
 //! Tres grupos de herramientas: las de lectura, las que dejan propuestas a partir
 //! de documentos y las que piden cambios desde el chat. Ninguna cambia las

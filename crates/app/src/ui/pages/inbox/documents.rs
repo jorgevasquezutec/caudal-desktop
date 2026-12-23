@@ -54,7 +54,7 @@ pub fn Waiting() -> Element {
                         p { class: "gmail__lead", "Lo que tu agente lea {where_to}. Solo deja propuestas para que las apruebes." }
                     }
                 } else if work.agents.read().is_some() {
-                    p { class: "gmail__lead", "Para interpretar esto hace falta un agente: Claude Code, Codex, Gemini CLI u Ollama." }
+                    p { class: "gmail__lead", "Para interpretar esto hace falta un agente: Claude Code, Codex, Antigravity, Gemini CLI u Ollama." }
                     Button { variant: Variant::Link, onclick: move |_| app.go(Route::Agents), "Ver cómo instalar uno" }
                 }
                 ul { class: "inbox__list", aria_label: "Documentos por interpretar",

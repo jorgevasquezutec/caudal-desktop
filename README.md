@@ -5,8 +5,8 @@ arma tus ingresos y gastos. Está escrito en Rust, interfaz incluida; de otros l
 whisper.cpp, en C++, para escribir lo que dices.
 
 - **Tus datos son tuyos.** Todo vive en una sola carpeta de tu computadora. No hay cuentas, servidor ni estadísticas de uso.
-- **Con tu propio agente.** Lo que Caudal no sabe leer lo interpreta el agente que ya tienes instalado (Claude Code, Codex o
-  Gemini CLI), con tu sesión y tu plan, o un modelo de Ollama que corre en tu computadora.
+- **Con tu propio agente.** Lo que Caudal no sabe leer lo interpreta el agente que ya tienes instalado (Claude Code, Codex,
+  Antigravity o Gemini CLI), con tu sesión y tu plan, o un modelo de Ollama que corre en tu computadora.
 - **Tú decides.** Los agentes solo proponen. Nada cambia en tus cuentas hasta que lo confirmas, y se puede deshacer.
 
 ## Qué hace
@@ -71,6 +71,7 @@ Instala uno y, si pide cuenta, inicia sesión en él desde tu terminal. Caudal l
 |---|---|
 | [Claude Code](https://claude.com/claude-code) | Probado |
 | [Codex](https://developers.openai.com/codex/cli) | Probado |
+| [Antigravity CLI](https://antigravity.google/docs/install) | Probado. Es el que Google ofrece hoy para cuentas personales |
 | [Gemini CLI](https://geminicli.com) | Google no permite usarlo con cuentas personales gratuitas o de suscripción; necesita una cuenta que sí lo admita |
 | [Ollama](https://ollama.com) | Probado con `qwen3.5:9b-q4_K_M`. Aparecen los modelos que ya descargaste y saben usar herramientas |
 
