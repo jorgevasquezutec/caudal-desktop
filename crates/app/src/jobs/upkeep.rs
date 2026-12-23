@@ -84,5 +84,7 @@ pub async fn round(db: Db, data_dir: PathBuf) -> Result<(), String> {
         tax_reminders(&db),
         exchange_rates(&db).await,
     ];
+    // Lo que falle queda anotado en Ajustes: con el USB guardado, avisar cada hora sería ruido.
+    let _ = super::backup::run_outside(&db, &data_dir, false);
     results.into_iter().find_map(Result::err).map_or(Ok(()), |e| Err(e.to_string()))
 }

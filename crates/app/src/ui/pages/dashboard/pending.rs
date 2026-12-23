@@ -1,6 +1,7 @@
 //! "Pendientes": lo que pide atención hoy, sin importar qué mes se mira.
 
 use super::month_name;
+use crate::jobs::backup as copies;
 use crate::ui::kit::Card;
 use crate::ui::state::{use_app, Route};
 use caudal_core::dates::{short_date, Period};
@@ -29,8 +30,9 @@ pub fn Pending() -> Element {
     let tax = app.read(insights::tax_due)?;
     let collections = app.read(insights::upcoming_collections)?;
     let recurring = app.read(insights::upcoming_recurring)?;
+    let copy = app.read(copies::late)?;
     let upcoming = tax.is_some() || !collections.is_empty() || !recurring.is_empty();
-    if to_review == 0 && owed.is_empty() && !upcoming {
+    if to_review == 0 && owed.is_empty() && copy.is_none() && !upcoming {
         return rsx! {};
     }
     let owed = owed.iter().map(|(c, v)| format_money(*c, *v)).collect::<Vec<_>>().join(" · ");
@@ -40,7 +42,7 @@ pub fn Pending() -> Element {
                 "Pendientes "
                 span { class: "upcoming__hint", "al día de hoy" }
             }
-            if to_review > 0 || !owed.is_empty() {
+            if to_review > 0 || !owed.is_empty() || copy.is_some() {
                 ul { class: "upcoming__list",
                     if to_review > 0 {
                         li {
@@ -55,6 +57,17 @@ pub fn Pending() -> Element {
                             button { r#type: "button", class: "upcoming__todo", onclick: move |_| app.go(Route::Receivables),
                                 "Te deben {owed}"
                                 span { class: "upcoming__cta", "Ver por cobrar" }
+                            }
+                        }
+                    }
+                    if let Some(last) = copy {
+                        li {
+                            button { r#type: "button", class: "upcoming__todo", onclick: move |_| app.go(Route::Settings),
+                                match last {
+                                    Some(on) => rsx! { "Tu copia fuera de esta computadora no se hace desde el {short_date(on)}" },
+                                    None => rsx! { "No se pudo hacer tu copia fuera de esta computadora" },
+                                }
+                                span { class: "upcoming__cta", "Ver por qué" }
                             }
                         }
                     }

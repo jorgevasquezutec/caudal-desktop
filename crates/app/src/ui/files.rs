@@ -44,6 +44,15 @@ pub async fn pick(kind: &str, extensions: &[&str]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Una carpeta; `None` si se cancela.
+pub async fn pick_folder() -> Option<PathBuf> {
+    #[cfg(feature = "e2e")]
+    if let Some(dir) = std::env::var_os("CAUDAL_E2E_FOLDER") {
+        return Some(dir.into());
+    }
+    Some(rfd::AsyncFileDialog::new().pick_folder().await?.path().to_owned())
+}
+
 /// Copia al portapapeles y avisa.
 pub fn copy(app: App, text: &str) {
     // Las pruebas no pisan lo que la persona tenga copiado.

@@ -7,12 +7,13 @@
 use caudal_core::dates::Period;
 use caudal_core::models::MovementKind;
 use caudal_core::money::Currency;
+use caudal_core::services::backup::Unpacked;
 use caudal_core::services::movements::Pick;
 use caudal_core::{Db, Result};
 use chrono::NaiveDate;
 use dioxus::core::ScopeId;
 use dioxus::prelude::*;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 /// Pantallas de la app.
@@ -161,9 +162,10 @@ impl App {
         result.map_err(|e| e.to_string())
     }
 
-    /// Reemplaza toda la base por esa copia. Avisa si no se pudo.
-    pub fn restore(mut self, copy: &Path) -> bool {
-        let result = self.db.write().restore_from(copy);
+    /// Reemplaza todo por esa copia. Avisa si no se pudo.
+    pub fn restore(mut self, copy: &Unpacked) -> bool {
+        let dir = self.data_dir();
+        let result = copy.restore(&mut self.db.write(), &dir);
         self.refresh();
         self.ok(result).is_some()
     }

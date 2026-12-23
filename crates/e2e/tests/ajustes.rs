@@ -1,6 +1,7 @@
 //! Ajustes: agente, terminal, remitentes y copias de seguridad.
 
 use caudal_core::services::movements::{self, Filter};
+use caudal_core::services::{attachments, backup};
 use caudal_core::Db;
 use caudal_e2e::{demo, App};
 
@@ -52,7 +53,8 @@ fn copia_y_restauracion() {
     app.go("ajustes").click("Guardar una copia").see("Copia guardada en");
     let copies: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().collect();
     assert_eq!(copies.len(), 1);
-    assert_eq!(total(&Db::open(&copies[0].path()).unwrap()), before);
+    let other = tempfile::tempdir().unwrap();
+    assert_eq!(backup::unpack(other.path(), &copies[0].path(), None).unwrap().contents.movements, before);
 
     // Se pierde algo y se recupera, sin reiniciar la app.
     let db = app.db();
@@ -68,13 +70,87 @@ fn copia_y_restauracion() {
     assert_eq!(total(&Db::open(&previous).unwrap()), before - 5);
 }
 
+/// Un movimiento de `demo` con comprobante.
+fn with_receipt(app: &App) -> String {
+    let db = app.db();
+    let m = movements::list(&db, &Filter::default()).unwrap().remove(0);
+    attachments::add(&db, app.data_dir(), &m.id, "boleta.pdf", PDF).unwrap().id
+}
+const PDF: &[u8] = b"%PDF-1.4\n%%EOF\n";
+
+#[test]
+fn la_copia_con_clave_lleva_los_comprobantes_a_otra_computadora() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_str().unwrap();
+    let mut app = App::open_with(demo, &[("CAUDAL_E2E_SAVE_DIR", path)]);
+    let (before, receipt) = (total(&app.db()), with_receipt(&app));
+    app.go("ajustes").click("Poner una clave").fill("Clave nueva", "corta").fill("Repite la clave", "otra").click("Guardar la clave");
+    app.see("Las dos no coinciden").fill("Repite la clave", "corta").click("Guardar la clave").see("Usa al menos 8 caracteres");
+    app.fill("Clave nueva", "sol mar pan").fill("Repite la clave", "sol mar pan").click("Guardar la clave");
+    app.see("Tus próximas copias llevan clave").see("Tus copias salen cifradas");
+    app.click("Guardar una copia").see("Copia guardada en").see("1 comprobante o foto");
+    let copy = std::fs::read_dir(dir.path()).unwrap().next().unwrap().unwrap().path();
+    assert!(backup::is_locked(&copy).unwrap());
+
+    // En otra computadora, sin nada guardado en el llavero.
+    let mut new = App::open_with(|_| {}, &[("CAUDAL_E2E_PICK", path)]);
+    new.go("ajustes").click("Restaurar una copia").see("Esta copia tiene clave");
+    new.fill("Clave de la copia", "no es esta").click("Abrir la copia").see("Esa clave no abre la copia");
+    new.fill("Clave de la copia", "sol mar pan").click("Abrir la copia").see("¿Restaurar esta copia?").see("1 comprobante o foto");
+    assert_eq!(total(&new.db()), 0);
+    new.click("Restaurar").see("Copia restaurada");
+    let db = new.db();
+    assert_eq!(total(&db), before);
+    assert_eq!(attachments::read(&db, new.data_dir(), &receipt).unwrap(), PDF);
+}
+
+#[test]
+fn guarda_una_copia_al_dia_en_otra_carpeta() {
+    let away = tempfile::tempdir().unwrap();
+    let mut app = App::open_with(demo, &[("CAUDAL_E2E_FOLDER", away.path().to_str().unwrap())]);
+    let copy = away.path().join(format!("caudal-{}.caudal", app.db().today()));
+    app.go("ajustes").see("Una copia al día fuera de esta computadora").click("Elegir carpeta");
+    app.see("Copia hecha y comprobada").see("Última copia: hoy, comprobada").see("Sin clave, quien entre a esa carpeta");
+    assert!(copy.exists() && !backup::is_locked(&copy).unwrap());
+
+    // Al poner la clave, la de hoy se rehace cifrada.
+    app.click("Poner una clave").fill("Clave nueva", "sol mar pan").fill("Repite la clave", "sol mar pan").click("Guardar la clave");
+    app.see("Tus copias salen cifradas").dont_see("Sin clave, quien entre");
+    assert!(backup::is_locked(&copy).unwrap());
+
+    // Si la carpeta desaparece, lo dice.
+    std::fs::remove_dir_all(away.path()).unwrap();
+    app.click("Copiar ahora").see("La última vez no se pudo: No encuentro la carpeta");
+    app.click("Dejar de copiar ahí").see("Las copias que hay se quedan").see("Elige un USB");
+}
+
+#[test]
+fn si_la_base_no_abre_se_vuelve_a_una_copia_completa() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_str().unwrap();
+    let mut app = App::open_with(demo, &[("CAUDAL_E2E_SAVE_DIR", path), ("CAUDAL_E2E_PICK", path)]);
+    let receipt = with_receipt(&app);
+    app.go("ajustes").click("Guardar una copia").see("Copia guardada en");
+    let data = app.data_dir().to_owned();
+    app.close();
+    std::fs::remove_dir_all(data.join("attachments")).unwrap();
+    for name in ["caudal.db-wal", "caudal.db-shm"] {
+        let _ = std::fs::remove_file(data.join(name));
+    }
+    std::fs::write(data.join("caudal.db"), "basura ".repeat(5_000)).unwrap();
+    app.reopen();
+    app.see("No se pudo abrir tu base de datos").click("Elegir otra copia").see("¿Volver a «caudal-").click("Sí, continuar").see("Resumen");
+    app.go("movimientos").see("CAFE DEL PARQUE");
+    assert_eq!(attachments::read(&app.db(), &data, &receipt).unwrap(), PDF);
+}
+
 #[test]
 fn un_archivo_que_no_es_una_copia_no_toca_nada() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("otra.db"), "esto no es una base").unwrap();
     let mut app = App::open_with(demo, &[("CAUDAL_E2E_PICK", dir.path().to_str().unwrap())]);
     let before = total(&app.db());
-    app.go("ajustes").click("Restaurar una copia").see("¿Restaurar esta copia?").click("Restaurar").dont_see("¿Restaurar esta copia?");
+    app.go("ajustes").click("Restaurar una copia").see("no es una copia de Caudal o está dañado").dont_see("¿Restaurar esta copia?");
     app.go("movimientos").see("CAFE DEL PARQUE").dont_see("Copia restaurada");
     assert_eq!(total(&app.db()), before);
 }

@@ -14,7 +14,7 @@ use crate::services::movements::{self, NewMovement, Patch};
 use crate::services::{categories, rules, tags};
 use crate::text::{clean, fold};
 use crate::Db;
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use rusqlite::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
@@ -121,7 +121,7 @@ fn validate(db: &Db, payload: &Payload) -> Result<()> {
                 return Err(Error::invalid("El tipo de cambio solo aplica a movimientos en dólares"));
             }
             // Un año mal leído (2062 por 2026) es el error típico de un modelo.
-            if d.date > db.today() + chrono::Duration::days(366) || d.date.format("%Y").to_string() < "2000".into() {
+            if d.date > db.today() + chrono::Duration::days(366) || d.date.year() < 2000 {
                 return Err(Error::invalid(format!("La fecha {} no parece correcta", d.date)));
             }
             match &d.category_id {

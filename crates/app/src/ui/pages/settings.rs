@@ -1,7 +1,9 @@
 //! Ajustes: qué agente usar, credenciales de correo y la copia de los datos.
 
-use crate::jobs::{mail, upkeep};
-use crate::ui::files::{copy, pick, save_path};
+mod data;
+
+use crate::jobs::mail;
+use crate::ui::files::copy;
 use crate::ui::kit::{Button, Card, Checkbox, Screen, TextField, Variant};
 use crate::ui::pages::assistant::{Missing, VoiceDownload};
 use crate::ui::state::{use_app, App};
@@ -9,8 +11,8 @@ use crate::ui::work::{use_work, Found, AUTO, UNASKED};
 use caudal_agents::Agent;
 use caudal_net::Provider;
 use caudal_voice::Engine;
+use data::Data;
 use dioxus::prelude::*;
-use std::path::PathBuf;
 
 #[component]
 pub fn Settings() -> Element {
@@ -329,96 +331,6 @@ fn Senders() -> Element {
                     oninput: move |v| text.set(v),
                 }
                 div { class: "gmail__actions", Button { variant: Variant::Secondary, submit: true, "Guardar remitentes" } }
-            }
-        }
-    }
-}
-
-/// Reemplaza todo con esa copia, después de guardar lo que hay ahora.
-fn restore(app: App, path: PathBuf) {
-    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    app.ask(
-        "¿Restaurar esta copia?",
-        format!("Tus datos actuales se reemplazan por los de «{name}». Antes se guarda una copia de lo que tienes ahora."),
-        "Restaurar",
-        move || {
-            let dir = upkeep::backups_dir(&app.data_dir());
-            let before = app.peek(|db| {
-                std::fs::create_dir_all(&dir)?;
-                db.backup_to(&dir.join(format!("antes-de-restaurar-{}.db", db.now().timestamp())))
-            });
-            if before.is_some() && app.restore(&path) {
-                app.notify("Copia restaurada");
-            }
-        },
-    );
-}
-
-#[component]
-fn Data() -> Element {
-    let app = use_app();
-    let dir = app.data_dir();
-    let today = app.read(|db| Ok(db.today()))?;
-    let copies = upkeep::backups(&dir);
-    let shown = dir.display().to_string();
-    rsx! {
-        Card { title: "Tus datos",
-            div { class: "gmail__card",
-                p { class: "gmail__lead", "Todo está en esta carpeta de tu computadora:" }
-                code { class: "settings__path", "{shown}" }
-                div { class: "gmail__actions",
-                    Button {
-                        variant: Variant::Secondary,
-                        onclick: move |_| {
-                            if let Err(e) = crate::opener::open(&dir) {
-                                app.error(format!("No se pudo abrir: {e}"));
-                            }
-                        },
-                        "Abrir la carpeta"
-                    }
-                    Button {
-                        onclick: move |_| async move {
-                            let Some(path) = save_path(&format!("caudal-{today}.db")).await else { return };
-                            if app.peek(|db| db.backup_to(&path)).is_some() {
-                                app.notify(format!("Copia guardada en {}", path.display()));
-                            }
-                        },
-                        "Guardar una copia"
-                    }
-                    Button {
-                        variant: Variant::Secondary,
-                        onclick: move |_| async move {
-                            if let Some(path) = pick("Copias de Caudal", &["db"]).await.into_iter().next() {
-                                restore(app, path);
-                            }
-                        },
-                        "Restaurar una copia"
-                    }
-                }
-                p { class: "gmail__lead", "La copia guarda tus movimientos, reglas y ajustes. Los archivos adjuntos y las fotos están en la carpeta: cópiala entera para llevártelo todo. Los permisos de correo se quedan en el llavero de esta computadora." }
-                if !copies.is_empty() {
-                    details {
-                        summary { "Copias automáticas de los últimos días" }
-                        ul { class: "gmail__issuer-list",
-                            for path in copies {
-                                {
-                                    let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                                    rsx! {
-                                        li { key: "{name}", class: "gmail__issuer-row",
-                                            span { class: "gmail__connection-meta", "{name}" }
-                                            Button {
-                                                variant: Variant::DangerLink,
-                                                label: "Restaurar {name}",
-                                                onclick: move |_| restore(app, path.clone()),
-                                                "Restaurar"
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }

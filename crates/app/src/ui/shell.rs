@@ -3,14 +3,14 @@
 use crate::jobs::upkeep;
 use crate::paths;
 use crate::ui::files::pick;
-use crate::ui::kit::{cx, Button, Card, ConfirmHost, Icon, NoticeHost, Screen, Variant, SIDEBAR};
+use crate::ui::kit::{cx, Button, Card, ConfirmHost, Icon, NoticeHost, Screen, TextField, Variant, SIDEBAR};
 use crate::ui::menu;
 use crate::ui::pages::{self, movements::AddMovement};
 use crate::ui::state::{use_app, App, Command, MovementsQuery, Route};
 use crate::ui::window::{use_remember_size, Grip};
 use crate::ui::work::Work;
 use caudal_core::error::{Cause, Error};
-use caudal_core::services::{proposals, receivables, repeated};
+use caudal_core::services::{backup, proposals, receivables, repeated};
 use caudal_core::Db;
 use dioxus::desktop::use_muda_event_handler;
 use dioxus::prelude::*;
@@ -61,13 +61,18 @@ fn stem(path: &std::path::Path) -> String {
 fn Broken(trouble: Trouble, onopen: EventHandler<Db>) -> Element {
     let mut trouble = use_signal(|| trouble);
     let mut chosen = use_signal(|| None::<Remedy>);
+    let mut key = use_signal(String::new);
     let Trouble { text, cause } = trouble();
     // Con los datos bien, poner una copia encima solo haría perder lo reciente.
     let intact = matches!(cause, Cause::Busy | Cause::Unavailable);
     let copies = if intact { vec![] } else { upkeep::backups(&paths::data_dir()) };
     let apply = move |_| {
         let done = match chosen.take() {
-            Some(Remedy::Copy(copy)) => paths::recover_database(&copy).map_err(|e| format!("Esa copia no sirvió: {e}")),
+            Some(Remedy::Copy(copy)) => {
+                let typed = key.take();
+                paths::recover_database(&copy, Some(typed.as_str()).filter(|k| !k.is_empty()))
+                    .map_err(|e| format!("Esa copia no sirvió: {e}"))
+            }
             Some(Remedy::StartOver) => paths::start_over(),
             None => return,
         };
@@ -76,6 +81,7 @@ fn Broken(trouble: Trouble, onopen: EventHandler<Db>) -> Element {
             Err(text) => trouble.write().text = text,
         }
     };
+    let locked = matches!(&*chosen.read(), Some(Remedy::Copy(copy)) if backup::is_locked(copy).unwrap_or(false));
     let title = if cause == Cause::Lost { "No encuentro tus datos" } else { "No se pudo abrir tu base de datos" };
     let warning = match chosen() {
         Some(Remedy::Copy(copy)) => format!(
@@ -96,9 +102,12 @@ fn Broken(trouble: Trouble, onopen: EventHandler<Db>) -> Element {
                     code { class: "settings__path", "{paths::database().display()}" }
                     if chosen().is_some() {
                         p { class: "gmail__lead", role: "alert", "{warning}" }
+                        if locked {
+                            TextField { label: "Clave de la copia", kind: "password", autofocus: true, value: key(), oninput: move |v| key.set(v) }
+                        }
                         div { class: "gmail__actions",
                             Button { variant: Variant::Secondary, onclick: move |_| chosen.set(None), "Cancelar" }
-                            Button { onclick: apply, "Sí, continuar" }
+                            Button { onclick: apply, disabled: locked && key.read().is_empty(), "Sí, continuar" }
                         }
                     } else {
                         if intact {
@@ -134,7 +143,7 @@ fn Broken(trouble: Trouble, onopen: EventHandler<Db>) -> Element {
                                 Button {
                                     variant: Variant::Secondary,
                                     onclick: move |_| async move {
-                                        if let Some(path) = pick("Copias de Caudal", &["db"]).await.into_iter().next() {
+                                        if let Some(path) = pick("Copias de Caudal", &[backup::EXTENSION, "db"]).await.into_iter().next() {
                                             chosen.set(Some(Remedy::Copy(path)));
                                         }
                                     },

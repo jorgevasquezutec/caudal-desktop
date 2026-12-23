@@ -1,6 +1,7 @@
 //! Dónde vive todo: una sola carpeta por persona, fácil de respaldar.
 
 use caudal_core::error::Error;
+use caudal_core::services::backup;
 use caudal_core::Db;
 use std::path::{Path, PathBuf};
 
@@ -32,8 +33,10 @@ pub fn start_over() -> Result<Db, String> {
 }
 
 /// Pone una copia en lugar de una base que no abre. La que no abre se aparta.
-pub fn recover_database(copy: &Path) -> Result<Db, String> {
-    Db::recover(&database(), copy).map(ready).map_err(|e| e.to_string())
+pub fn recover_database(copy: &Path, key: Option<&str>) -> Result<Db, String> {
+    let dir = data_dir();
+    let recovered = backup::unpack(&dir, copy, key).and_then(|c| c.recover(&database(), &dir));
+    recovered.map(ready).map_err(|e| e.to_string())
 }
 
 fn ready(db: Db) -> Db {

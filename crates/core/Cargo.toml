@@ -6,6 +6,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# Copias con clave, en un formato público: se abren también sin Caudal.
+age = { version = "0.13", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
@@ -20,3 +22,4 @@ schemars = { version = "1", features = ["chrono04"] }
 sha2 = "0.11"
 skrifa = "0.37"
 tempfile = "3"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

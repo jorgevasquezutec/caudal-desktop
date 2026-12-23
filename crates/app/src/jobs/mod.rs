@@ -2,6 +2,7 @@
 //! de fondo. Cada uno corre en su propio hilo con su propia conexión a la base;
 //! la interfaz se entera de los cambios por SQLite.
 
+pub mod backup;
 pub mod files;
 pub mod mail;
 pub mod upkeep;

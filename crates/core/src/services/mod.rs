@@ -2,6 +2,7 @@
 
 pub mod allocations;
 pub mod attachments;
+pub mod backup;
 pub mod categories;
 pub mod changes;
 pub mod deductions;

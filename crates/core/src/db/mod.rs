@@ -229,9 +229,8 @@ impl Db {
         Ok(std::fs::rename(partial, path)?)
     }
 
-    /// Reemplaza todo por el contenido de una copia. Si la copia no es de Caudal
-    /// o está dañada, no toca nada.
-    pub fn restore_from(&mut self, path: &Path) -> Result<()> {
+    /// ¿Es una base de Caudal, sana y que esta versión entiende?
+    pub fn check_copy(path: &Path) -> Result<()> {
         use rusqlite::{Connection, OpenFlags};
         let not_caudal = || crate::Error::invalid("Ese archivo no es una copia de Caudal o está dañado");
         let copy = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -244,7 +243,13 @@ impl Db {
         if version > MIGRATIONS.len() as i64 {
             return Err(crate::Error::invalid("Esa copia es de una versión más nueva de Caudal: actualiza la app"));
         }
-        drop(copy);
+        Ok(())
+    }
+
+    /// Reemplaza todo por el contenido de una copia. Si la copia no es de Caudal
+    /// o está dañada, no toca nada.
+    pub fn restore_from(&mut self, path: &Path) -> Result<()> {
+        Self::check_copy(path)?;
         self.conn.restore("main", path, None::<fn(rusqlite::backup::Progress)>)?;
         self.migrate()
     }
@@ -265,6 +270,14 @@ impl Db {
         self.conn.execute("delete from settings where key = ?1", [key])?;
         Ok(())
     }
+}
+
+/// ¿El archivo es una base de SQLite?
+pub fn is_database(path: &Path) -> Result<bool> {
+    use std::io::Read;
+    let mut head = vec![];
+    std::fs::File::open(path)?.take(16).read_to_end(&mut head)?;
+    Ok(head == b"SQLite format 3\0")
 }
 
 fn version(conn: &Connection) -> Result<i64> {
