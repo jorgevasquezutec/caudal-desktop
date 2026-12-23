@@ -1,6 +1,6 @@
 //! API de Gmail: <https://developers.google.com/workspace/gmail/api/reference/rest>
 
-use super::{Mailbox, MessageList};
+use super::{sender, Mailbox, MessageList};
 use crate::{decode, Error, Result};
 use caudal_core::parsers::{Attachment, RawEmail};
 use chrono::{DateTime, Utc};
@@ -8,8 +8,8 @@ use serde::Deserialize;
 
 /// El máximo que admite la API.
 const PAGE_SIZE: &str = "500";
-/// Freno de seguridad, no un tope esperado: son 25 000 mensajes de bancos.
-const MAX_PAGES: usize = 50;
+/// Freno de seguridad, no un tope esperado: son 200 000 mensajes de bancos.
+const MAX_PAGES: usize = 400;
 
 pub(super) async fn email(mailbox: &Mailbox) -> Result<String> {
     #[derive(Deserialize)]
@@ -45,7 +45,7 @@ pub(super) async fn list(mailbox: &Mailbox, clause: &str, after: Option<DateTime
     url.query_pairs_mut()
         .append_pair("q", &query)
         .append_pair("maxResults", PAGE_SIZE)
-        // Gmail manda a spam avisos legítimos de bancos: sin esto nunca aparecerían.
+        // Gmail manda a spam avisos legítimos de bancos: sin esto nunca aparecerían. Los falsos los descarta `sender`.
         .append_pair("includeSpamTrash", "true");
 
     let mut list = MessageList::default();
@@ -89,8 +89,11 @@ pub(super) async fn message(mailbox: &Mailbox, id: &str) -> Result<RawEmail> {
         };
         attachments.push(Attachment { filename: part.filename.clone(), content_type: part.mime_type.clone(), data });
     }
+    let from = payload.header("from").unwrap_or_default().to_owned();
+    let headers = payload.headers.iter().map(|h| (h.name.as_str(), h.value.as_str()));
     Ok(RawEmail {
-        from: payload.header("from").unwrap_or_default().to_owned(),
+        unproven_sender: sender::is_unproven(&from, sender::gmail_result(headers)),
+        from,
         subject: payload.header("subject").unwrap_or_default().to_owned(),
         body: payload.text_body(),
         received_at: internal_date.and_then(|ms| DateTime::from_timestamp_millis(ms.parse().ok()?)),

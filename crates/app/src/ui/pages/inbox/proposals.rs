@@ -8,7 +8,7 @@ use caudal_core::dates::relative_date;
 use caudal_core::models::{Category, MovementKind};
 use caudal_core::money::{format_money, Currency};
 use caudal_core::services::proposals::{self, MovementDraft, Payload, Proposal};
-use caudal_core::services::{categories, movements};
+use caudal_core::services::{categories, documents, movements};
 use caudal_core::Db;
 use dioxus::prelude::*;
 
@@ -46,8 +46,14 @@ pub fn Proposals() -> Element {
     if pending.is_empty() {
         return rsx! {};
     }
-    let ids: Vec<String> = pending.iter().map(|p| p.id.clone()).collect();
-    let total = ids.len();
+    let total = pending.len();
+    let warning = |p: &Proposal| {
+        p.document_id.as_ref().map_or(Ok(None), |id| app.read(|db| documents::get(db, id)).map(|d| d.warning()))
+    };
+    let pending = pending.into_iter().map(|p| Ok((warning(&p)?, p))).collect::<caudal_core::Result<Vec<_>>>()?;
+    // Lo dudoso se aprueba mirándolo, de a uno.
+    let ids: Vec<String> = pending.iter().filter(|(w, _)| w.is_none()).map(|(_, p)| p.id.clone()).collect();
+    let safe = ids.len();
     let approve = move |ids: Vec<String>| {
         if let Some(n) = app.write(|db| proposals::approve(db, &ids)) {
             app.notify(if n == 1 { "Aprobado".to_owned() } else { format!("{n} propuestas aprobadas") });
@@ -57,7 +63,7 @@ pub fn Proposals() -> Element {
         Card { title: "Por aprobar ({total})",
             p { class: "gmail__lead", "Tu agente propone; tú decides. Hasta que apruebes, nada cambia en tus cuentas." }
             ul { class: "inbox__list", aria_label: "Propuestas por aprobar",
-                for p in pending {
+                for (warning, p) in pending {
                     {
                         let (title, detail, amount) = app.read(|db| describe(db, &all, &p.payload))?;
                         let (yes, no, editable) = (p.id.clone(), p.id.clone(), matches!(p.payload, Payload::Movement(_)));
@@ -69,6 +75,9 @@ pub fn Proposals() -> Element {
                                     span { class: "gmail__connection-meta", "{detail}" }
                                     if let Some(reason) = &p.reason {
                                         span { class: "gmail__connection-meta", "{p.agent.as_deref().unwrap_or(\"Agente\")}: {reason}" }
+                                    }
+                                    if let Some(warning) = warning {
+                                        span { class: "gmail__connection-error", "{warning}" }
                                     }
                                     div { class: "asistente__actions",
                                         button { r#type: "button", class: "asistente__link", aria_label: "Aprobar {title}", onclick: move |_| approve(vec![yes.clone()]), "Aprobar" }
@@ -93,8 +102,8 @@ pub fn Proposals() -> Element {
                     }
                 }
             }
-            if total > 1 {
-                Button { onclick: move |_| approve(ids.clone()), "Aprobar las {total}" }
+            if safe > 1 {
+                Button { onclick: move |_| approve(ids.clone()), "Aprobar las {safe}" }
             }
         }
         if let Some(p) = editing() {

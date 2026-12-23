@@ -43,6 +43,8 @@ pub fn read(bytes: &[u8]) -> Result<RawEmail> {
         body: html.or_else(plain).unwrap_or_default(),
         received_at,
         attachments: message.attachments().filter_map(pdf).collect(),
+        // Lo trajo la propia persona; sus cabeceras no dicen quién las escribió.
+        unproven_sender: false,
     })
 }
 

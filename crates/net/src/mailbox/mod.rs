@@ -2,6 +2,7 @@
 
 mod gmail;
 mod graph;
+mod sender;
 
 use crate::http::{self, Reply};
 use crate::{Error, MailApp, Provider, Result, Retry, Tokens};

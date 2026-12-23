@@ -317,7 +317,7 @@ fn Senders() -> Element {
                             app.write(|db| db.set_setting(mail::EXTRA_SENDERS, &list));
                             text.set(list.join(", "));
                             error.set(None);
-                            app.notify("Remitentes guardados");
+                            app.notify("Remitentes guardados. La próxima búsqueda también lee sus correos antiguos.");
                         }
                         Err(e) => error.set(Some(e)),
                     }

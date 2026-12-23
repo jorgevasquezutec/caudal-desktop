@@ -252,3 +252,42 @@ fn pagos_de_tarjeta_y_pases_propios_entran_sin_contarse() {
     reasons.sort_unstable();
     assert_eq!(reasons, [("PAGO TARJETA VISA", ExclusionReason::CardPayment), ("TRANSF WEB/APP", ExclusionReason::OwnTransfer)]);
 }
+
+fn with_gmail(gmail: &FakeGmail, extra: &[(&str, &str)]) -> App {
+    let mut env = vec![("CAUDAL_E2E_MAIL", gmail.url.as_str())];
+    env.extend(extra);
+    let mut app = App::open_with(|db| db.set_setting("mail.gmail.client_id", &"123").unwrap(), &env);
+    app.go("conexiones").click("Conectar Gmail");
+    answer_consent(&app.opened(), true);
+    app.see(EMAIL);
+    app
+}
+
+#[test]
+fn un_correo_que_se_hace_pasar_por_el_banco_no_entra_solo() {
+    let gmail = FakeGmail::start();
+    gmail.deliver_forged("f1", BCP, PURCHASE, &format!("<p>Hiciste un pago de S/ 7.00 hoy</p>{PURCHASE_BODY}"));
+    gmail.deliver("m1", BCP, "Pago de tu taller", "<p>Recibimos tu pago de S/ 80.00</p>");
+    gmail.deliver("m2", BCP, "Pago de tu curso", "<p>Recibimos tu pago de S/ 60.00</p>");
+    let mut app = with_gmail(&gmail, &[("CAUDAL_CLAUDE", FAKE)]);
+    app.see("3 correos quedaron para tu agente").see("puede ser falso");
+    assert_eq!(total(&app.db()), 0);
+
+    // Aunque el agente lo proponga, el aviso sigue ahí y no entra con «Aprobar las…».
+    app.click("Interpretar 3 documentos").see("Por aprobar (3)").see("puede ser falso");
+    app.click("Aprobar las 2").see("2 propuestas aprobadas").see("Por aprobar (1)").see("puede ser falso");
+    assert_eq!(total(&app.db()), 2);
+}
+
+#[test]
+fn al_agregar_un_remitente_se_leen_tambien_sus_correos_antiguos() {
+    let gmail = FakeGmail::start();
+    gmail.deliver_old("viejo", "Tienda <ventas@tienda.example>", "Tu pedido de marzo", "<p>Pagaste S/ 45.00</p>");
+    let mut app = with_gmail(&gmail, &[]);
+    app.see("Todo al día");
+    app.go("ajustes").fill("También leer correos de", "tienda.example").click("Guardar remitentes");
+    app.see("también lee sus correos antiguos").go("conexiones").click("Buscar correos nuevos").see("1 correo quedó para tu agente");
+    app.see("Tu pedido de marzo").click("Buscar correos nuevos").see("Todo al día");
+    let lists: Vec<_> = gmail.asked().into_iter().filter(|a| a.starts_with("/api/me/messages?")).collect();
+    assert!(lists.last().unwrap().contains("after"), "ya leído, vuelve a pedir solo lo nuevo");
+}

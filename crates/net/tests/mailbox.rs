@@ -74,7 +74,7 @@ async fn gmail_se_detiene_en_el_tope_y_lo_avisa() {
     get(&server, "/me/messages", json!({"messages": [{"id": "x"}], "nextPageToken": "otra"})).await;
     let list = mailbox.list(&SENDERS, None).await.unwrap();
     assert!(list.truncated);
-    assert_eq!(requests(&server, "/me/messages").await.len(), 50);
+    assert_eq!(requests(&server, "/me/messages").await.len(), 400);
 }
 
 #[tokio::test]
@@ -115,6 +115,27 @@ async fn gmail_trae_el_mensaje_con_su_pdf() {
     assert_eq!(email.attachments[0].filename, "EECC.PDF");
     assert_eq!(email.attachments[0].data, pdf);
     assert_eq!(email.attachments[1].data, b"%PDF-chico");
+}
+
+#[tokio::test]
+async fn avisa_si_el_buzon_no_pudo_comprobar_al_remitente() {
+    let results = |verdict: &str| {
+        json!([{"name": "Authentication-Results", "value": format!("mx.google.com; dmarc={verdict} header.from=io.pe")}])
+    };
+    for (verdict, unproven) in [("pass", false), ("fail", true)] {
+        let (server, mailbox) = mailbox(Provider::Gmail).await;
+        let mut headers = results(verdict);
+        headers.as_array_mut().unwrap().push(json!({"name": "From", "value": "iO <notificaciones@io.pe>"}));
+        get(&server, "/me/messages/m1", json!({"payload": {"mimeType": "text/html", "headers": headers}})).await;
+        assert_eq!(mailbox.message("m1").await.unwrap().unproven_sender, unproven, "Gmail, {verdict}");
+
+        let (server, mailbox) = common::mailbox(Provider::Outlook).await;
+        let from = json!({"emailAddress": {"name": "iO", "address": "notificaciones@io.pe"}});
+        get(&server, "/me/messages/m1", json!({"from": from, "internetMessageHeaders": results(verdict)})).await;
+        assert_eq!(mailbox.message("m1").await.unwrap().unproven_sender, unproven, "Outlook, {verdict}");
+        let url = &requests(&server, "/me/messages/m1").await[0].url;
+        assert!(param(url, "$select").unwrap().contains("internetMessageHeaders"), "Graph solo las manda si se piden");
+    }
 }
 
 #[tokio::test]

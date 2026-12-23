@@ -93,6 +93,9 @@ fn Row(document: Document, reading: Signal<Option<String>>, hiding: Signal<Optio
                 if let Some(e) = document.error.as_ref().filter(|_| failed) {
                     span { class: "gmail__connection-error", "{e}" }
                 }
+                if let Some(warning) = document.warning() {
+                    span { class: "gmail__connection-error", "{warning}" }
+                }
                 div { class: "asistente__actions",
                     button { r#type: "button", class: "asistente__link", aria_label: "Leer {title}", onclick: move |_| reading.set(Some(read.clone())), "Leer" }
                     if failed {
@@ -137,6 +140,9 @@ pub fn DocumentText(id: String, onclose: EventHandler<()>) -> Element {
         Drawer { title: d.title(), wide: true, onclose,
             if let Some(from) = &d.sender {
                 p { class: "gmail__lead", "De {from}" }
+            }
+            if let Some(warning) = d.warning() {
+                p { class: "gmail__connection-error", "{warning}" }
             }
             if d.body.trim().is_empty() {
                 p { class: "gmail__empty", if d.is_image() { "Es una imagen." } else { "Ya no se guarda su contenido." } }

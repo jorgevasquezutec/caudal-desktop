@@ -215,7 +215,7 @@ fn Progress(summary: Summary, closed: bool) -> Element {
 
 /// La UIT del año: escribirla si falta o corregirla.
 #[component]
-fn UitForm(year: i32, value: Option<Cents>) -> Element {
+pub fn UitForm(year: i32, value: Option<Cents>) -> Element {
     let app = use_app();
     let mut text = use_signal(|| value.map(|v| v.to_string()).unwrap_or_default());
     let mut error = use_signal(|| None::<String>);

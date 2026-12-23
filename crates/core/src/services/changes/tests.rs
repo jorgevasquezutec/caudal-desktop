@@ -99,7 +99,7 @@ fn full() -> (Db, String, String) {
         paid: true,
     })
     .unwrap();
-    proposals::propose(&db, None, None, vec![(
+    proposals::propose(&db, Default::default(), vec![(
         proposals::Payload::Rule { keyword: "uber".into(), category_id: category(&db, "Transporte", Expense) },
         None,
     )])

@@ -4,7 +4,7 @@
 use crate::dates::to_iso;
 use crate::db::new_id;
 use crate::error::{Error, Result};
-use crate::models::instant_column;
+use crate::models::{instant_column, json_column};
 use crate::Db;
 use chrono::{DateTime, Utc};
 use rusqlite::{params, OptionalExtension, Row};
@@ -23,6 +23,8 @@ pub struct Mailbox {
     /// El permiso caducó: no se reintenta hasta que la persona vuelva a conectar.
     pub needs_reconnect: bool,
     pub last_error: Option<String>,
+    /// De quiénes ya se leyó todo el historial.
+    pub senders: Vec<String>,
 }
 
 impl Mailbox {
@@ -51,6 +53,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Mailbox> {
         synced_through: optional_instant(r, "synced_through")?,
         needs_reconnect: r.get::<_, Option<String>>("needs_reauth_at")?.is_some(),
         last_error: r.get("last_sync_error")?,
+        senders: json_column(r, "senders")?,
     })
 }
 
@@ -86,11 +89,12 @@ pub fn disconnect(db: &Db, id: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn synced(db: &Db, id: &str, through: DateTime<Utc>) -> Result<()> {
+/// Se leyó todo lo de `senders` hasta `through`.
+pub fn synced(db: &Db, id: &str, through: DateTime<Utc>, senders: &[String]) -> Result<()> {
     db.conn.execute(
-        "update mailboxes set last_sync_at = ?1, synced_through = ?2, last_sync_error = null, needs_reauth_at = null
-          where id = ?3",
-        params![db.now_iso(), to_iso(through), id],
+        "update mailboxes set last_sync_at = ?1, synced_through = ?2, last_sync_error = null, needs_reauth_at = null, senders = ?3
+          where id = ?4",
+        params![db.now_iso(), to_iso(through), serde_json::to_string(senders)?, id],
     )?;
     Ok(())
 }
@@ -113,12 +117,13 @@ mod tests {
         let m = connect(&db, "gmail", " Ana@Correo.example ").unwrap();
         assert_eq!((m.email.as_str(), m.synced_through), ("ana@correo.example", None));
         let through = DateTime::from_timestamp(1_760_000_000, 0).unwrap();
-        synced(&db, &m.id, through).unwrap();
+        synced(&db, &m.id, through, &["banco.example".into()]).unwrap();
         failed(&db, &m.id, "permiso vencido", true).unwrap();
         assert!(get(&db, &m.id).unwrap().needs_reconnect);
         let again = connect(&db, "gmail", "ana@correo.example").unwrap();
         assert_eq!((again.id.clone(), again.synced_through, again.needs_reconnect), (m.id, Some(through), false));
         assert_eq!(again.external_id("7"), "gmail:ana@correo.example:7");
+        assert_eq!(again.senders, ["banco.example"]);
         disconnect(&db, &again.id).unwrap();
         assert!(list(&db).unwrap().is_empty() && get(&db, &again.id).is_err());
     }

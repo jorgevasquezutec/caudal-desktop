@@ -1,6 +1,6 @@
 //! Correo de Outlook por Microsoft Graph: <https://learn.microsoft.com/graph/api/resources/message>
 
-use super::{Mailbox, MessageList};
+use super::{sender, Mailbox, MessageList};
 use crate::{decode, Error, Result};
 use caudal_core::parsers::{Attachment, RawEmail};
 use chrono::{DateTime, Days, NaiveDate, TimeDelta, Utc};
@@ -9,7 +9,8 @@ use std::collections::HashSet;
 use url::Url;
 
 const PAGE_SIZE: &str = "50";
-const MAX_PAGES: usize = 200;
+/// Freno de seguridad, no un tope esperado: son 200 000 mensajes de bancos.
+const MAX_PAGES: usize = 4000;
 /// `$search` devuelve como máximo 1000 resultados por consulta, aunque haya más.
 const SEARCH_CAP: usize = 1000;
 
@@ -151,12 +152,19 @@ pub(super) async fn message(mailbox: &Mailbox, id: &str) -> Result<RawEmail> {
         received_date_time: Option<DateTime<Utc>>,
         #[serde(default)]
         attachments: Vec<FileInfo>,
+        #[serde(default)]
+        internet_message_headers: Vec<Header>,
+    }
+    #[derive(Deserialize)]
+    struct Header {
+        name: String,
+        value: Option<String>,
     }
     const ACTION: &str = "leer un correo de Outlook";
 
     let mut url = mailbox.url(&["messages", id])?;
     url.query_pairs_mut()
-        .append_pair("$select", "from,subject,body,receivedDateTime")
+        .append_pair("$select", "from,subject,body,receivedDateTime,internetMessageHeaders")
         .append_pair("$expand", "attachments($select=id,name,contentType)");
     let message: Message = mailbox.get(url, ACTION).await?.json(ACTION)?;
 
@@ -168,9 +176,12 @@ pub(super) async fn message(mailbox: &Mailbox, id: &str) -> Result<RawEmail> {
             content_type: file.content_type.unwrap_or_default(),
         });
     }
-    let sender = message.from.and_then(|f| f.email_address);
+    let address = message.from.and_then(|f| f.email_address);
+    let from = address.map(|a| decode::from_header(a.name.as_deref(), a.address.as_deref())).unwrap_or_default();
+    let headers = message.internet_message_headers.iter().map(|h| (h.name.as_str(), h.value.as_deref().unwrap_or_default()));
     Ok(RawEmail {
-        from: sender.map(|a| decode::from_header(a.name.as_deref(), a.address.as_deref())).unwrap_or_default(),
+        unproven_sender: sender::is_unproven(&from, sender::outlook_result(headers)),
+        from,
         subject: message.subject.unwrap_or_default(),
         // Graph ya elige HTML o, si el correo no lo trae, texto.
         body: message.body.and_then(|b| b.content).unwrap_or_default(),

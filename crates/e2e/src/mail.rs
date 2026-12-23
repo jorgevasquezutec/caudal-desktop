@@ -10,10 +10,20 @@ use url::Url;
 
 pub const EMAIL: &str = "ana@example.com";
 
+struct Message {
+    id: String,
+    from: String,
+    subject: String,
+    body: String,
+    /// Segundos desde 1970.
+    at: u64,
+    /// Lo que Gmail comprobó del remitente.
+    dmarc: &'static str,
+}
+
 #[derive(Default)]
 struct State {
-    /// (id, de, asunto, cuerpo)
-    messages: Vec<(String, String, String, String)>,
+    messages: Vec<Message>,
     revoked: bool,
     asked: Vec<String>,
 }
@@ -35,7 +45,19 @@ impl FakeGmail {
     }
 
     pub fn deliver(&self, id: &str, from: &str, subject: &str, body: &str) {
-        self.state.lock().unwrap().messages.push((id.into(), from.into(), subject.into(), body.into()));
+        self.push(id, from, subject, body, now(), "pass");
+    }
+    /// Uno que ya estaba en el buzón hace tiempo.
+    pub fn deliver_old(&self, id: &str, from: &str, subject: &str, body: &str) {
+        self.push(id, from, subject, body, now() - 200 * 24 * 3600, "pass");
+    }
+    /// Uno que se hace pasar por otro.
+    pub fn deliver_forged(&self, id: &str, from: &str, subject: &str, body: &str) {
+        self.push(id, from, subject, body, now(), "fail");
+    }
+    fn push(&self, id: &str, from: &str, subject: &str, body: &str, at: u64, dmarc: &'static str) {
+        let message = Message { id: id.into(), from: from.into(), subject: subject.into(), body: body.into(), at, dmarc };
+        self.state.lock().unwrap().messages.push(message);
     }
     /// La persona quitó el permiso desde su cuenta.
     pub fn revoke(&self, revoked: bool) {
@@ -45,6 +67,17 @@ impl FakeGmail {
     pub fn asked(&self) -> Vec<String> {
         self.state.lock().unwrap().asked.clone()
     }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+/// Entiende lo que pide Caudal: `(from:a OR from:b) after:segundos`.
+fn is_asked(message: &Message, query: &str) -> bool {
+    let mut words = query.split(|c: char| c.is_whitespace() || c == '(' || c == ')');
+    let after = words.clone().find_map(|w| w.strip_prefix("after:")?.parse::<u64>().ok());
+    words.any(|w| w.strip_prefix("from:").is_some_and(|from| message.from.contains(from))) && after.is_none_or(|a| message.at >= a)
 }
 
 fn respond(target: &str, state: &mut State) -> (u16, Value) {
@@ -64,19 +97,26 @@ fn respond(target: &str, state: &mut State) -> (u16, Value) {
         return (200, json!({"emailAddress": EMAIL}));
     }
     if path == "/api/me/messages" {
-        let ids: Vec<Value> = state.messages.iter().map(|m| json!({"id": m.0})).collect();
+        let url = Url::parse("http://x").and_then(|base| base.join(target)).expect("ruta válida");
+        let query = url.query_pairs().find(|(k, _)| k == "q").map(|(_, v)| v.into_owned()).unwrap_or_default();
+        let ids: Vec<Value> = state.messages.iter().filter(|m| is_asked(m, &query)).map(|m| json!({"id": m.id})).collect();
         return (200, json!({"messages": ids}));
     }
-    let found = path.strip_prefix("/api/me/messages/").and_then(|id| state.messages.iter().find(|m| m.0 == id));
-    let Some((id, from, subject, body)) = found else { return (404, json!({"error": {"code": 404}})) };
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
+    let found = path.strip_prefix("/api/me/messages/").and_then(|id| state.messages.iter().find(|m| m.id == id));
+    let Some(m) = found else { return (404, json!({"error": {"code": 404}})) };
+    let domain = m.from.rsplit('@').next().unwrap_or_default().trim_end_matches('>');
+    let checked = format!("mx.google.com; dmarc={} header.from={domain}", m.dmarc);
     (200, json!({
-        "id": id,
-        "internalDate": now.to_string(),
+        "id": m.id,
+        "internalDate": (m.at * 1000).to_string(),
         "payload": {
             "mimeType": "text/html",
-            "headers": [{"name": "From", "value": from}, {"name": "Subject", "value": subject}],
-            "body": {"data": BASE64_URL_SAFE_NO_PAD.encode(body)},
+            "headers": [
+                {"name": "Authentication-Results", "value": checked},
+                {"name": "From", "value": m.from},
+                {"name": "Subject", "value": m.subject},
+            ],
+            "body": {"data": BASE64_URL_SAFE_NO_PAD.encode(&m.body)},
         },
     }))
 }

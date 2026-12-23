@@ -7,6 +7,7 @@ mod receipts;
 
 use crate::opener;
 use crate::ui::kit::{Button, Card, Chip, Tabs, Variant};
+use crate::ui::pages::deductions::UitForm;
 use crate::ui::state::{use_app, App, Route};
 use caudal_core::dates::{Period, MONTHS};
 use caudal_core::money::{format_money, Cents, Currency};
@@ -148,18 +149,16 @@ fn headline(summary: &TaxSummary, current: &[MonthTax], today: NaiveDate) -> (Op
 
 /// Qué le falta a Caudal para calcular ese año; nunca se rellena con un estimado.
 fn missing_text(summary: &TaxSummary, this_year: i32) -> Option<String> {
+    if summary.monthly_threshold_pen.is_some() {
+        return None;
+    }
     let year = summary.year;
-    let what = match (summary.monthly_threshold_pen, summary.has_schedule) {
-        (Some(_), _) => return None,
-        (None, false) => "el mínimo ni el cronograma",
-        (None, true) => "el mínimo",
-    };
     let next = if year >= this_year {
-        " SUNAT suele publicarlos entre fines de diciembre y enero, y llegan con una actualización de la app. Mientras tanto tus recibos se guardan igual; consulta en SUNAT cuánto y cuándo pagar."
+        "El gobierno la publica en El Peruano a fines de diciembre. Escríbela aquí; mientras tanto tus recibos se guardan igual."
     } else {
-        ""
+        "Escríbela aquí para calcular ese año."
     };
-    Some(format!("Esta versión de Caudal no tiene {what} de {year}, así que no calcula los pagos a cuenta de ese año.{next}"))
+    Some(format!("Falta la UIT de {year}: de ella sale el mínimo desde el que se paga a cuenta. {next}"))
 }
 
 #[component]
@@ -211,9 +210,9 @@ fn Overview(
                 Overdue { key: "{m.period}", month: m, today, onpay }
             }
             if let Some(text) = missing_text(&summary, today.year()) {
-                p { class: "taxes__missing", role: "note",
-                    "{text} "
-                    button { r#type: "button", class: "taxes__link-button taxes__external", onclick: move |_| visit(app, SCHEDULE), "Cronogramas de SUNAT" }
+                div { class: "taxes__missing", role: "note",
+                    p { "{text}" }
+                    UitForm { key: "{year}", year, value: None }
                 }
             }
             if shown {
@@ -223,6 +222,13 @@ fn Overview(
                         " 1 recibo en dólares no está sumado: se convierte al tipo de cambio de SUNAT del día de cobro."
                     } else if foreign > 1 {
                         " {foreign} recibos en dólares no están sumados: se convierten al tipo de cambio de SUNAT del día de cobro."
+                    }
+                    if summary.thresholds_from_uit {
+                        " El mínimo de {year} lo calculamos con la UIT de ese año, que se corrige en Deducción 3 UIT."
+                    }
+                    if summary.has_schedule {
+                        " Las fechas cuentan los días hábiles que fija SUNAT: un feriado nuevo puede correrlas. "
+                        button { r#type: "button", class: "taxes__link-button taxes__external", onclick: move |_| visit(app, SCHEDULE), "Cronogramas de SUNAT" }
                     }
                 }
             }
@@ -499,8 +505,11 @@ mod tests {
         let db = Db::in_memory().unwrap().with_clock(|| from_iso("2027-01-05T15:00:00Z").unwrap());
         let text = |year| missing_text(&taxes::summary(&db, year).unwrap(), 2027);
         assert_eq!(text(2026), None);
-        assert!(text(2027).unwrap().starts_with("Esta versión de Caudal no tiene el mínimo ni el cronograma de 2027"));
-        assert!(!text(2024).unwrap().contains("actualización"));
+        assert!(text(2027).unwrap().contains("Falta la UIT de 2027") && text(2027).unwrap().contains("El Peruano"));
+        assert_eq!(text(2024), None, "su UIT ya viene en la app");
+        assert!(!text(2020).unwrap().contains("El Peruano"));
+        taxes::set_uit(&db, 2027, Cents(560_000)).unwrap();
+        assert_eq!(text(2027), None);
     }
 
     #[test]

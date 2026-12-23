@@ -224,7 +224,7 @@ fn un_recibo_sin_pagar_queda_por_cobrar_y_se_descarta_con_confirmacion() {
 #[test]
 fn sin_los_datos_del_anio_lo_dice_y_no_estima() {
     let mut app = App::open_with(|_| {}, &[("CAUDAL_E2E_NOW", "2027-03-05T15:00:00Z")]);
-    app.go("impuestos").see("Esta versión de Caudal no tiene el mínimo ni el cronograma de 2027");
+    app.go("impuestos").see("Falta la UIT de 2027");
     paste(&mut app, &receipt("10/02/2027", "E001-30", "NO ANULADO", "CLIENTE S.A.C.", "9,000.00", "0.00", "9,000.00"));
     app.see("1 recibo nuevo.").click("Cerrar").see("Todavía no tenemos el mínimo de 2027 para calcular febrero").see("Sin mínimo del año");
     // Tampoco afirma que no hay nada que pagar.
@@ -233,8 +233,13 @@ fn sin_los_datos_del_anio_lo_dice_y_no_estima() {
     assert!(app.opened().contains("sunat.gob.pe/orientacion/cronogramas"));
     let m = &taxes::summary(&app.db(), 2027).unwrap().months[1];
     assert_eq!((m.period, m.gross_pen, m.due_pen), (Period { year: 2027, month: 2 }, Cents(900_000), Cents::ZERO));
+    // Con la UIT del año ya se puede: mínimo S/ 4,083, así que toca el 8 %, y vence por días hábiles.
+    app.fill("Valor de la UIT de 2027", "5,600").click("Guardar UIT").dont_see("Falta la UIT").see("S/ 720.00");
+    app.see("lo calculamos con la UIT de ese año");
+    taxes::set_ruc(&app.db(), "10123456780").unwrap();
+    assert_eq!(taxes::summary(&app.db(), 2027).unwrap().months[1].due_date, parse_date("2027-03-15"));
     // Los años cerrados sí se consultan.
-    app.click("2026").see("No hay recibos de 2026 en Caudal").dont_see("no tiene el mínimo");
+    app.click("2026").see("No hay recibos de 2026 en Caudal").dont_see("Falta la UIT");
 }
 
 #[test]
@@ -245,5 +250,5 @@ fn un_anio_cerrado_se_resume_solo_si_se_puede_calcular() {
     paste(&mut app, &[old(2025, "E001-9"), old(2024, "E001-3")].join("\n"));
     app.see("2 recibos nuevos.").click("Cerrar").click("2025").see("En 2025 los pagos a cuenta sumaron S/ 720.00");
     app.see("En 2025 sumaste S/ 9,000.00 cobrados, S/ 0.00 retenidos y S/ 720.00 en pagos a cuenta.");
-    app.click("2024").see("No tenemos el mínimo de 2024 para calcular los pagos a cuenta").dont_see("sumaron");
+    app.click("2024").see("En 2024 los pagos a cuenta sumaron S/ 720.00").see("con la UIT de ese año");
 }

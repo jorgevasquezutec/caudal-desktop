@@ -144,9 +144,13 @@ async fn sync_one(
     let remote = Remote::new(mail_app(db, &secrets, provider)?, &token);
 
     let started = db.now();
-    let list = remote.list(&senders(db), mailbox.synced_through.map(|t| t - OVERLAP)).await?;
+    let senders = senders(db);
+    // De los remitentes agregados después falta todo el historial, no solo lo nuevo.
+    let (seen, fresh): (Vec<&String>, Vec<_>) = senders.iter().partition(|s| mailbox.senders.contains(s));
+    let recent = remote.list(&seen, mailbox.synced_through.map(|t| t - OVERLAP)).await?;
+    let history = remote.list(&fresh, None).await?;
     let prefix = mailbox.prefix();
-    let external: Vec<String> = list.ids.iter().map(|id| mailbox.external_id(id)).collect();
+    let external: Vec<String> = recent.ids.iter().chain(&history.ids).map(|id| mailbox.external_id(id)).collect();
     let known = documents::known_ids(db, &external).map_err(core)?;
     let mut ids: Vec<String> = documents::failed_ids(db, &prefix).map_err(core)?;
     ids.extend(external.into_iter().filter(|id| !known.contains(id)));
@@ -181,6 +185,6 @@ async fn sync_one(
     if latest != token {
         secrets.set(&key, &latest)?;
     }
-    report.truncated |= list.truncated;
-    mailboxes::synced(db, &mailbox.id, started).map_err(core)
+    report.truncated |= recent.truncated || history.truncated;
+    mailboxes::synced(db, &mailbox.id, started, &senders).map_err(core)
 }

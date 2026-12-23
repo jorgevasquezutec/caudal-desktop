@@ -13,9 +13,10 @@
 //!  - Se usa el mínimo general, no el de directores ni el de quien además recibe
 //!    renta de 5ta.
 //!
-//! Lo que SUNAT aún no publica (mínimos, cronograma, UIT) es `None`: nunca se
-//! estima. Los valores de abajo se contrastaron con SUNAT en diciembre de 2026;
-//! los de 2027 todavía no existían.
+//! Los vencimientos salen de la norma, que los fija por días hábiles. Los mínimos
+//! de un año que esta versión no trae se calculan con la UIT que registre la
+//! persona, y se dice; sin ella son `None`. La UIT nunca se estima: al escribir
+//! esto (diciembre de 2026) la de 2027 no existía.
 
 use crate::dates::{Period, MONTHS};
 use crate::error::{Error, Result};
@@ -48,7 +49,9 @@ pub fn check_year(year: i32) -> Result<()> {
 }
 
 /// Mínimo mensual y tope anual bajo los que no hay pago a cuenta.
-fn thresholds(year: i32) -> Option<(Cents, Cents)> {
+type Thresholds = (Cents, Cents);
+
+fn published_thresholds(year: i32) -> Option<Thresholds> {
     match year {
         2025 => Some((Cents(390_100), Cents(4_681_300))), // RS 000297-2024/SUNAT
         2026 => Some((Cents(401_000), Cents(4_812_500))), // RS 000390-2025/SUNAT
@@ -56,31 +59,46 @@ fn thresholds(year: i32) -> Option<(Cents, Cents)> {
     }
 }
 
-// Cronograma ----------------------------------------------------------------------
-
-/// Vencimientos de los períodos de 2026, (mes, día) para los RUC terminados en
-/// 0, 1, 2-3, 4-5, 6-7 y 8-9. Anexo I de la RS 281-2022/SUNAT:
-/// <https://www.sunat.gob.pe/orientacion/cronogramas/2026/cObligacionMensual2026.html>.
-/// No incluye la fecha especial de los Buenos Contribuyentes.
-const DUE_2026: [(u32, [u32; 6]); 12] = [
-    (2, [16, 17, 18, 19, 20, 23]),
-    (3, [16, 17, 18, 19, 20, 23]),
-    (4, [17, 20, 21, 22, 23, 24]),
-    (5, [18, 19, 20, 21, 22, 25]),
-    (6, [15, 16, 17, 18, 19, 22]),
-    (7, [15, 16, 17, 20, 21, 22]),
-    (8, [18, 19, 20, 21, 24, 25]),
-    (9, [15, 16, 17, 18, 21, 22]),
-    (10, [16, 19, 20, 21, 22, 23]),
-    (11, [16, 17, 18, 19, 20, 23]),
-    (12, [17, 18, 21, 22, 23, 24]),
-    (1, [18, 19, 20, 21, 22, 25]),
-];
-
-pub fn has_schedule(year: i32) -> bool {
-    year == 2026
+/// Lo que SUNAT publica cada año sale de la ley: no paga quien gana hasta 7 UIT
+/// después de descontar el 20 % de sus honorarios, y el mínimo mensual es la
+/// doceava parte. Todo en soles enteros.
+fn thresholds_from_uit(uit: Cents) -> Thresholds {
+    let whole = |cents: i64| Cents((cents + 50) / 100 * 100);
+    let annual = uit.0 * 7 * 5 / 4;
+    (whole(annual / 12), whole(annual))
 }
 
+// Cronograma ----------------------------------------------------------------------
+
+/// Feriados nacionales de fecha fija (D. Leg. 713 y las leyes que lo cambiaron).
+/// Además, jueves y viernes santo. Los días no laborables que decreta el gobierno
+/// para el sector público sí cuentan como hábiles para esto.
+const HOLIDAYS: [(u32, u32); 14] = [
+    (1, 1), (5, 1), (6, 7), (6, 29), (7, 23), (7, 28), (7, 29), (8, 6), (8, 30), (10, 8), (11, 1), (12, 8), (12, 9), (12, 25),
+];
+
+/// Domingo de Pascua (algoritmo gregoriano de Meeus).
+fn easter(year: i32) -> Option<NaiveDate> {
+    let (a, b, c) = (year % 19, year / 100, year % 100);
+    let h = (19 * a + b - b / 4 - (b - (b + 8) / 25 + 1) / 3 + 15) % 30;
+    let l = (32 + 2 * (b % 4) + 2 * (c / 4) - h - c % 4) % 7;
+    let n = h + l - 7 * ((a + 11 * h + 22 * l) / 451) + 114;
+    NaiveDate::from_ymd_opt(year, (n / 31) as u32, (n % 31 + 1) as u32)
+}
+
+fn is_business_day(day: NaiveDate) -> bool {
+    let holy = easter(day.year()).is_some_and(|e| matches!((e - day).num_days(), 2 | 3));
+    day.weekday().num_days_from_monday() < 5 && !holy && !HOLIDAYS.contains(&(day.month(), day.day()))
+}
+
+/// La norma rige desde 2023, pero los feriados de antes de 2026 no se comprobaron.
+pub fn has_schedule(year: i32) -> bool {
+    year >= 2026
+}
+
+/// Anexo I de la RS 000281-2022/SUNAT, «para 2023 y siguientes»: del 11.º al 16.º
+/// día hábil del mes siguiente para los RUC terminados en 0, 1, 2-3, 4-5, 6-7 y
+/// 8-9. No incluye la fecha especial de los Buenos Contribuyentes.
 /// `None` si Caudal no tiene el cronograma de ese año.
 pub fn due_date(period: Period, ruc: &str) -> Option<NaiveDate> {
     if !has_schedule(period.year) {
@@ -91,8 +109,7 @@ pub fn due_date(period: Period, ruc: &str) -> Option<NaiveDate> {
         digit @ 0..=1 => digit as usize,
         digit => digit as usize / 2 + 1,
     };
-    let (month, days) = DUE_2026[period.month as usize - 1];
-    NaiveDate::from_ymd_opt(period.shift(1).year, month, days[group])
+    period.shift(1).first_day().iter_days().filter(|d| is_business_day(*d)).nth(10 + group)
 }
 
 // Datos del contribuyente -----------------------------------------------------------
@@ -225,9 +242,11 @@ impl MonthTax {
 pub struct TaxSummary {
     pub year: i32,
     pub rate: Percent,
-    /// `None` = SUNAT aún no lo publica o esta versión no lo trae.
+    /// `None` = esta versión no lo trae y falta la UIT del año.
     pub monthly_threshold_pen: Option<Cents>,
     pub annual_threshold_pen: Option<Cents>,
+    /// Se calcularon con la UIT que registró la persona, no con lo que publicó SUNAT.
+    pub thresholds_from_uit: bool,
     pub has_schedule: bool,
     pub ruc: Option<String>,
     pub suspended_from: Option<NaiveDate>,
@@ -239,7 +258,12 @@ pub struct TaxSummary {
 }
 
 /// La cuenta, sin mirar la base: ni vencimientos ni pagos.
-fn months(year: i32, receipts: &[Receipt], suspended_from: Option<NaiveDate>) -> Vec<MonthTax> {
+fn months(
+    year: i32,
+    thresholds: Option<Thresholds>,
+    receipts: &[Receipt],
+    suspended_from: Option<NaiveDate>,
+) -> Vec<MonthTax> {
     let mut accumulated = Cents::ZERO;
     (1..=12)
         .map(|month| {
@@ -254,7 +278,7 @@ fn months(year: i32, receipts: &[Receipt], suspended_from: Option<NaiveDate>) ->
             // Por mes y no por día: un recibo anterior a la constancia, pero del
             // mismo mes, también se da por suspendido.
             let suspended = suspended_from.is_some_and(|d| Period::of_date(d) <= period);
-            let status = match thresholds(year) {
+            let status = match thresholds {
                 _ if soles.is_empty() => MonthStatus::None,
                 None => MonthStatus::UnknownThreshold,
                 Some((_, annual)) if suspended && accumulated <= annual => MonthStatus::Suspended,
@@ -284,7 +308,12 @@ pub fn summary(db: &Db, year: i32) -> Result<TaxSummary> {
     check_year(year)?;
     let (ruc, suspended_from) = (ruc(db)?, suspension(db, year)?);
     let mut paid = payments(db, year)?;
-    let mut months = months(year, &rhe::list(db, Some(year))?, suspended_from);
+    let published = published_thresholds(year);
+    let thresholds = match published {
+        None => uit(db, year)?.map(thresholds_from_uit),
+        known => known,
+    };
+    let mut months = months(year, thresholds, &rhe::list(db, Some(year))?, suspended_from);
     for m in &mut months {
         m.due_date = ruc.as_deref().and_then(|r| due_date(m.period, r));
         m.paid = paid.remove(&m.period);
@@ -293,8 +322,9 @@ pub fn summary(db: &Db, year: i32) -> Result<TaxSummary> {
     Ok(TaxSummary {
         year,
         rate: FOURTH_CATEGORY_RATE,
-        monthly_threshold_pen: thresholds(year).map(|t| t.0),
-        annual_threshold_pen: thresholds(year).map(|t| t.1),
+        monthly_threshold_pen: thresholds.map(|t| t.0),
+        annual_threshold_pen: thresholds.map(|t| t.1),
+        thresholds_from_uit: published.is_none() && thresholds.is_some(),
         has_schedule: has_schedule(year),
         ruc,
         suspended_from,
@@ -581,6 +611,9 @@ mod tests {
             movement_created: false,
         }
     }
+    fn months(year: i32, receipts: &[Receipt], suspended_from: Option<NaiveDate>) -> Vec<MonthTax> {
+        super::months(year, published_thresholds(year), receipts, suspended_from)
+    }
     fn month(year: i32, receipts: &[Receipt], n: usize) -> MonthTax {
         months(year, receipts, None).remove(n - 1)
     }
@@ -651,7 +684,21 @@ mod tests {
     fn sin_el_minimo_del_anio_no_adivina() {
         let m = month(2027, &[receipt("2027-01-10", 2_000_000, 0)], 1);
         assert_eq!((m.status, m.due_pen, m.advance_pen), (MonthStatus::UnknownThreshold, Cents::ZERO, Cents(160_000)));
-        assert_eq!(due_date(p("2027-01"), MY_RUC), None);
+    }
+
+    #[test]
+    fn con_la_uit_del_anio_calcula_los_minimos_que_publica_sunat() {
+        for (uit, year) in [(535_000, 2025), (550_000, 2026)] {
+            assert_eq!(Some(thresholds_from_uit(Cents(uit))), published_thresholds(year), "{year}");
+        }
+        let db = at("2027-03-05T15:00:00Z");
+        issue(&db, "10/02/2027", "E001-1", "9,000.00");
+        assert_eq!(summary(&db, 2027).unwrap().months[1].status, MonthStatus::UnknownThreshold);
+        set_uit(&db, 2027, Cents(560_000)).unwrap();
+        let s = summary(&db, 2027).unwrap();
+        assert_eq!((s.monthly_threshold_pen, s.annual_threshold_pen), (Some(Cents(408_300)), Some(Cents(4_900_000))));
+        assert!(s.thresholds_from_uit && !summary(&db, 2026).unwrap().thresholds_from_uit);
+        assert_eq!((s.months[1].status, s.months[1].due_pen), (MonthStatus::Due, Cents(72_000)));
     }
 
     #[test]
@@ -694,6 +741,44 @@ mod tests {
         assert_eq!(due_date(p("2025-12"), MY_RUC), None);
     }
 
+    /// La tabla que publicó SUNAT para 2026, (mes, día) por grupo de RUC:
+    /// <https://www.sunat.gob.pe/orientacion/cronogramas/2026/cObligacionMensual2026.html>.
+    #[test]
+    fn la_norma_da_las_mismas_fechas_que_publico_sunat() {
+        let published: [(u32, [u32; 6]); 12] = [
+            (2, [16, 17, 18, 19, 20, 23]),
+            (3, [16, 17, 18, 19, 20, 23]),
+            (4, [17, 20, 21, 22, 23, 24]),
+            (5, [18, 19, 20, 21, 22, 25]),
+            (6, [15, 16, 17, 18, 19, 22]),
+            (7, [15, 16, 17, 20, 21, 22]),
+            (8, [18, 19, 20, 21, 24, 25]),
+            (9, [15, 16, 17, 18, 21, 22]),
+            (10, [16, 19, 20, 21, 22, 23]),
+            (11, [16, 17, 18, 19, 20, 23]),
+            (12, [17, 18, 21, 22, 23, 24]),
+            (1, [18, 19, 20, 21, 22, 25]),
+        ];
+        for (i, (month, days)) in published.into_iter().enumerate() {
+            let period = Period { year: 2026, month: i as u32 + 1 };
+            for (digit, day) in ['0', '1', '3', '4', '7', '8'].into_iter().zip(days) {
+                let expected = NaiveDate::from_ymd_opt(period.shift(1).year, month, day);
+                assert_eq!(due_date(period, &format!("1012345678{digit}")), expected, "{period}, {digit}");
+            }
+        }
+        // 2027 también: el lunes 7 de junio y el viernes 23 de julio son feriados.
+        assert_eq!(due_date(p("2027-05"), "10123456780"), Some(d("2027-06-16")));
+        assert_eq!(due_date(p("2027-03"), "10123456780"), Some(d("2027-04-15")));
+    }
+
+    #[test]
+    fn semana_santa_no_es_habil() {
+        for (year, sunday) in [(2024, "2024-03-31"), (2025, "2025-04-20"), (2026, "2026-04-05"), (2027, "2027-03-28")] {
+            assert_eq!(easter(year), Some(d(sunday)));
+        }
+        assert!(!is_business_day(d("2026-04-02")) && !is_business_day(d("2026-04-03")) && is_business_day(d("2026-04-06")));
+    }
+
     #[test]
     fn el_ruc_tiene_once_digitos() {
         let db = december();
@@ -724,7 +809,7 @@ mod tests {
         assert_eq!((payment.amount, payment.paid_on, payment.source), (Cents(80_000), d("2026-12-13"), PaymentSource::Manual));
 
         let next = summary(&db, 2027).unwrap();
-        assert_eq!((next.monthly_threshold_pen, next.has_schedule, next.gross_pen), (None, false, Cents::ZERO));
+        assert_eq!((next.monthly_threshold_pen, next.has_schedule, next.gross_pen), (None, true, Cents::ZERO));
         assert!(summary(&db, 1999).is_err());
     }
 

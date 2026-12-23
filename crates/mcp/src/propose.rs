@@ -8,7 +8,7 @@ use caudal_core::models::MovementKind;
 use caudal_core::money::{Cents, Currency, FxRate};
 use caudal_core::services::documents::{self, Document, DocumentStatus};
 use caudal_core::services::names::category_id;
-use caudal_core::services::proposals::{self, MovementDraft, Payload};
+use caudal_core::services::proposals::{self, Batch, MovementDraft, Payload};
 use caudal_core::services::{movements, reports};
 use caudal_core::Db;
 use chrono::NaiveDate;
@@ -60,8 +60,11 @@ pub struct MovementItem {
 pub struct MovementsArgs {
     /// Documento del que salen. Sin él, son movimientos que la persona te dictó.
     document_id: Option<String>,
-    /// Todos los del documento en una sola llamada: la siguiente los reemplaza.
+    /// Todos los del documento en una sola llamada (hasta 300): la siguiente los reemplaza.
     movements: Vec<MovementItem>,
+    /// true = continúa la llamada anterior del mismo documento: agrega en vez de reemplazar.
+    #[serde(default)]
+    more: bool,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -102,10 +105,14 @@ pub struct DismissArgs {
 }
 
 fn heading(d: &Document) -> Value {
-    json!({
+    let mut heading = json!({
         "id": d.id, "title": d.title(), "from": d.sender, "date": lima_date(d.received_at),
         "type": if d.is_image() { "imagen" } else { "texto" },
-    })
+    });
+    if let Some(warning) = d.warning() {
+        heading["senderWarning"] = json!(format!("{warning} Si propones algo de aquí, dilo en el motivo."));
+    }
+    heading
 }
 
 /// Con qué nombre firma el agente que está conectado.
@@ -146,8 +153,12 @@ fn propose_movements(db: &Db, agent: Option<&str>, a: MovementsArgs) -> Result<V
         };
         items.push((Payload::Movement(draft), m.reason));
     }
-    let saved = proposals::propose(db, agent, a.document_id.as_deref(), items)?;
+    let batch = Batch { agent, document_id: a.document_id.as_deref(), more: a.more };
+    let (saved, replaced) = proposals::propose(db, batch, items)?;
     let mut out = proposed(saved.len());
+    if replaced > 0 {
+        out["replaced"] = json!(replaced);
+    }
     if !similar.is_empty() {
         out["possibleDuplicates"] = json!(similar);
         out["hint"] = json!("Si alguno ya existe, vuelve a proponer el documento sin él; la llamada nueva reemplaza a esta.");
@@ -228,7 +239,7 @@ impl Caudal {
                 let category_id = category_id(db, &x.category, Some(kind)).map_err(numbered)?;
                 items.push((Payload::Categorize { movement_id: x.movement_id, category_id }, x.reason));
             }
-            Ok(proposed(proposals::propose(db, agent_name(&ctx).as_deref(), None, items)?.len()))
+            Ok(proposed(proposals::propose(db, Batch::by(agent_name(&ctx).as_deref()), items)?.0.len()))
         })
     }
 
@@ -240,7 +251,7 @@ impl Caudal {
     fn propose_rule(&self, Parameters(a): Parameters<RuleArgs>, ctx: RequestContext<RoleServer>) -> CallToolResult {
         self.json(|db| {
             let payload = Payload::Rule { keyword: a.keyword, category_id: category_id(db, &a.category, a.kind)? };
-            Ok(proposed(proposals::propose(db, agent_name(&ctx).as_deref(), None, vec![(payload, a.reason)])?.len()))
+            Ok(proposed(proposals::propose(db, Batch::by(agent_name(&ctx).as_deref()), vec![(payload, a.reason)])?.0.len()))
         })
     }
 

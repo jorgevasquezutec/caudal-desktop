@@ -18,8 +18,11 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-/// Un correo larguísimo no aporta más; el agente tampoco lo leería entero.
-const MAX_BODY_CHARS: usize = 60_000;
+/// Alcanza para miles de filas. Si algo lo pasa, se dice en el propio texto.
+const MAX_BODY_CHARS: usize = 1_000_000;
+const CUT: &str = "\n\n[Caudal guardó solo hasta aquí: el documento es más largo. Divídelo para leer el resto.]";
+/// Marca los correos cuyo remitente no se pudo comprobar.
+const UNPROVEN_RULE: &str = "remitente-sin-comprobar";
 pub const MAX_FILE_BYTES: usize = 20 * 1024 * 1024;
 
 text_enum!(DocumentStatus {
@@ -57,6 +60,11 @@ pub struct Document {
 impl Document {
     pub fn title(&self) -> String {
         self.subject.clone().or_else(|| self.filename.clone()).unwrap_or_else(|| "Documento sin nombre".into())
+    }
+    /// Lo que hay que saber antes de creerle.
+    pub fn warning(&self) -> Option<&'static str> {
+        (self.matched_by.as_deref() == Some(UNPROVEN_RULE))
+            .then_some("Tu correo no pudo comprobar que lo mandó quien dice: puede ser falso.")
     }
     pub fn is_image(&self) -> bool {
         self.content_type.starts_with("image/")
@@ -170,7 +178,11 @@ fn record(
 ) -> Result<String> {
     // El contenido solo se guarda si alguien tendrá que leerlo.
     let keep = matches!(status, DocumentStatus::NeedsAgent | DocumentStatus::Failed);
-    let body: String = if keep { body.chars().take(MAX_BODY_CHARS).collect() } else { String::new() };
+    let body = match body.char_indices().nth(MAX_BODY_CHARS) {
+        _ if !keep => String::new(),
+        Some((end, _)) => format!("{}{CUT}", &body[..end]),
+        None => body.to_owned(),
+    };
     Ok(db.conn.query_row(
         "insert into documents (id, source, external_id, filename, content_type, sender, subject, received_at, body,
                                 status, matched_by, error, created_at)
@@ -321,7 +333,10 @@ pub fn ingest_email(db: &Db, external_id: &str, email: &RawEmail, deps: &dyn Par
             Outcome::Failed { matched_by, reason } => {
                 (DocumentStatus::Failed, done(DocumentStatus::Failed, Some(&matched_by), Some(&reason))?)
             }
-            Outcome::Unknown => (DocumentStatus::NeedsAgent, done(DocumentStatus::NeedsAgent, None, None)?),
+            Outcome::Unknown => {
+                let rule = email.unproven_sender.then_some(UNPROVEN_RULE);
+                (DocumentStatus::NeedsAgent, done(DocumentStatus::NeedsAgent, rule, None)?)
+            }
         };
         Ok(Ingested { document_id, status, created })
     })
@@ -559,6 +574,31 @@ mod tests {
     }
     fn all(db: &Db) -> Vec<crate::models::Movement> {
         movements::list(db, &Filter::default()).unwrap()
+    }
+
+    #[test]
+    fn un_correo_que_se_hace_pasar_por_el_banco_no_registra_nada() {
+        let db = db();
+        let fake = RawEmail { unproven_sender: true, ..bank_mail() };
+        let r = ingest_email(&db, "f", &fake, &NoPdf).unwrap();
+        assert_eq!((r.status, r.created), (DocumentStatus::NeedsAgent, 0));
+        assert!(all(&db).is_empty());
+        assert!(get(&db, &r.document_id).unwrap().warning().unwrap().contains("puede ser falso"));
+        // El aviso sigue a la vista cuando el agente propone algo.
+        set_status(&db, &r.document_id, DocumentStatus::Proposed, None).unwrap();
+        assert!(get(&db, &r.document_id).unwrap().warning().is_some());
+        let real = ingest_email(&db, "r", &bank_mail(), &NoPdf).unwrap();
+        assert!(real.created == 1 && get(&db, &real.document_id).unwrap().warning().is_none());
+    }
+
+    #[test]
+    fn un_documento_larguisimo_dice_donde_se_corto() {
+        let db = db();
+        let body = |n: usize| RawEmail { body: "ñ".repeat(n), ..unknown_mail("Largo") };
+        let stored = |id: &str, n| get(&db, &ingest_email(&db, id, &body(n), &NoPdf).unwrap().document_id).unwrap().body;
+        assert_eq!(stored("justo", 70_000).chars().count(), 70_000);
+        let cut = stored("largo", MAX_BODY_CHARS + 1);
+        assert!(cut.ends_with(CUT) && cut.chars().count() == MAX_BODY_CHARS + CUT.chars().count());
     }
 
     #[test]

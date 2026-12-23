@@ -136,25 +136,40 @@ fn validate(db: &Db, payload: &Payload) -> Result<()> {
     }
 }
 
+/// Quién propone y de dónde sale.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Batch<'a> {
+    pub agent: Option<&'a str>,
+    pub document_id: Option<&'a str>,
+    /// Sigue al lote anterior del documento en vez de reemplazarlo.
+    pub more: bool,
+}
+
+impl<'a> Batch<'a> {
+    pub fn by(agent: Option<&'a str>) -> Self {
+        Self { agent, ..Default::default() }
+    }
+}
+
 /// Guarda un lote de propuestas, todo o nada. Si algo no vale, el error dice
-/// cuál y por qué, para que el agente lo corrija y vuelva a intentar.
-pub fn propose(
-    db: &Db,
-    agent: Option<&str>,
-    document_id: Option<&str>,
-    items: Vec<(Payload, Option<String>)>,
-) -> Result<Vec<Proposal>> {
+/// cuál y por qué, para que el agente lo corrija y vuelva a intentar. Devuelve
+/// también cuántas del mismo documento reemplazó.
+pub fn propose(db: &Db, batch: Batch<'_>, items: Vec<(Payload, Option<String>)>) -> Result<(Vec<Proposal>, usize)> {
+    let Batch { agent, document_id, more } = batch;
     if items.is_empty() || items.len() > MAX_BATCH {
         return Err(Error::invalid(format!("Envía entre 1 y {MAX_BATCH} propuestas por vez")));
     }
     db.tx(|| {
+        let mut replaced = 0;
         if let Some(id) = document_id {
             let doc = documents::get(db, id)?;
             if !matches!(doc.status, DocumentStatus::NeedsAgent | DocumentStatus::Failed | DocumentStatus::Proposed) {
                 return Err(Error::invalid("Ese documento ya se procesó"));
             }
             // Un segundo intento reemplaza lo pendiente en vez de duplicarlo.
-            db.conn.execute("delete from proposals where document_id = ?1 and status = 'pending'", [id])?;
+            if !more {
+                replaced = db.conn.execute("delete from proposals where document_id = ?1 and status = 'pending'", [id])?;
+            }
         }
         let batch_id = new_id();
         let mut out = vec![];
@@ -180,7 +195,7 @@ pub fn propose(
         if let Some(id) = document_id {
             documents::set_status(db, id, DocumentStatus::Proposed, None)?;
         }
-        Ok(out)
+        Ok((out, replaced))
     })
 }
 
@@ -344,7 +359,7 @@ mod tests {
         let db = db();
         let doc = document(&db);
         let items = vec![(Payload::Movement(draft(100)), Some("dice consumo".into())), (Payload::Movement(draft(200)), None)];
-        let p = propose(&db, Some("claude"), Some(&doc), items).unwrap();
+        let p = propose(&db, Batch { document_id: Some(&doc), ..Batch::by(Some("claude")) }, items).unwrap().0;
         assert_eq!((count(&db), count_pending(&db).unwrap()), (0, 2));
         assert_eq!(documents::get(&db, &doc).unwrap().status, DocumentStatus::Proposed);
         approve(&db, std::slice::from_ref(&p[0].id)).unwrap();
@@ -361,9 +376,14 @@ mod tests {
     fn un_segundo_intento_reemplaza_lo_pendiente() {
         let db = db();
         let doc = document(&db);
-        propose(&db, None, Some(&doc), vec![(Payload::Movement(draft(100)), None)]).unwrap();
-        propose(&db, None, Some(&doc), vec![(Payload::Movement(draft(150)), None)]).unwrap();
+        let send = |cents, more| {
+            let batch = Batch { document_id: Some(&doc), more, ..Default::default() };
+            propose(&db, batch, vec![(Payload::Movement(draft(cents)), None)]).unwrap().1
+        };
+        assert_eq!((send(100, false), send(150, false)), (0, 1), "dice cuántas reemplazó");
         assert_eq!(count_pending(&db).unwrap(), 1);
+        // Un documento largo llega en varias llamadas.
+        assert_eq!((send(200, true), count_pending(&db).unwrap()), (0, 2));
     }
 
     #[test]
@@ -375,7 +395,7 @@ mod tests {
             MovementDraft { date: parse_date("2062-07-10").unwrap(), ..draft(1) },
             MovementDraft { category_id: Some(income), ..draft(1) },
         ] {
-            let e = propose(&db, None, None, vec![(Payload::Movement(draft(1)), None), (Payload::Movement(bad), None)]);
+            let e = propose(&db, Batch::default(), vec![(Payload::Movement(draft(1)), None), (Payload::Movement(bad), None)]);
             assert!(e.unwrap_err().to_string().starts_with("Propuesta 2:"));
         }
         assert_eq!(count_pending(&db).unwrap(), 0);
@@ -386,11 +406,11 @@ mod tests {
         let db = db();
         let food = category_by_name(&db, "comida", MovementKind::Expense).unwrap();
         let m = movements::create(&db, NewMovement::expense(Cents(1))).unwrap();
-        let p = propose(&db, None, None, vec![
+        let p = propose(&db, Batch::default(), vec![
             (Payload::Categorize { movement_id: m.id.clone(), category_id: food.clone() }, None),
             (Payload::Rule { keyword: "tambo".into(), category_id: food.clone() }, None),
         ])
-        .unwrap();
+        .unwrap().0;
         assert_eq!(movements::get(&db, &m.id).unwrap().category_id, None);
         approve(&db, &p.iter().map(|p| p.id.clone()).collect::<Vec<_>>()).unwrap();
         assert_eq!(movements::get(&db, &m.id).unwrap().category_id, Some(food));
@@ -401,11 +421,11 @@ mod tests {
     fn si_una_falla_al_aprobar_no_se_guarda_ninguna() {
         let db = db();
         let food = category_by_name(&db, "Comida", MovementKind::Expense).unwrap();
-        let p = propose(&db, None, None, vec![
+        let p = propose(&db, Batch::default(), vec![
             (Payload::Movement(draft(1)), None),
             (Payload::Rule { keyword: "tambo".into(), category_id: food.clone() }, None),
         ])
-        .unwrap();
+        .unwrap().0;
         categories::delete(&db, &food).unwrap();
         assert!(approve(&db, &p.iter().map(|p| p.id.clone()).collect::<Vec<_>>()).is_err());
         assert_eq!((count(&db), count_pending(&db).unwrap()), (0, 2));
@@ -414,7 +434,7 @@ mod tests {
     #[test]
     fn se_puede_corregir_antes_de_aprobar() {
         let db = db();
-        let p = propose(&db, None, None, vec![(Payload::Movement(draft(1)), None)]).unwrap().remove(0);
+        let p = propose(&db, Batch::default(), vec![(Payload::Movement(draft(1)), None)]).unwrap().0.remove(0);
         edit(&db, &p.id, draft(999)).unwrap();
         approve(&db, std::slice::from_ref(&p.id)).unwrap();
         assert_eq!(movements::list(&db, &Filter::default()).unwrap()[0].amount, Cents(999));

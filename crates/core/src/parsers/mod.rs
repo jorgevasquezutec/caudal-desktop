@@ -48,6 +48,8 @@ pub struct RawEmail {
     /// Cuándo llegó al buzón. Solo se usa cuando el cuerpo no trae fecha propia.
     pub received_at: Option<DateTime<Utc>>,
     pub attachments: Vec<Attachment>,
+    /// El buzón no pudo comprobar que lo mandó quien dice `from`: puede ser falso.
+    pub unproven_sender: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -191,6 +193,11 @@ static EMAIL_PARSERS: [EmailParser; 15] = [
 pub fn interpret_email(email: &RawEmail, ignore: &[UserIgnoreRule], deps: &dyn ParserDeps) -> Outcome {
     let failed = |name: &str, reason: String| Outcome::Failed { matched_by: name.into(), reason };
 
+    // Parecerse a un aviso del banco no basta: ni se registra ni se abren sus adjuntos.
+    if email.unproven_sender {
+        let ignored = ignore_rules::ignored_by(email, ignore);
+        return ignored.map_or(Outcome::Unknown, |matched_by| Outcome::Ignored { matched_by });
+    }
     if receipts::matches(email) {
         return match receipts::read(email, deps) {
             Ok(receipt) => Outcome::Receipt { matched_by: receipts::NAME.into(), receipt },
@@ -252,7 +259,7 @@ pub fn graph_search() -> String {
 
 /// Dominio de la dirección del remitente. No mira el nombre visible, que cualquiera
 /// puede escribir como "notificacionesbcp.com.pe".
-fn sender_domain(from: &str) -> String {
+pub fn sender_domain(from: &str) -> String {
     let address = from.rsplit_once('<').map_or(from, |(_, address)| address);
     let domain = address.rsplit_once('@').map_or("", |(_, domain)| domain);
     domain.chars().take_while(|c| c.is_alphanumeric() || matches!(c, '.' | '-')).collect::<String>().to_lowercase()
