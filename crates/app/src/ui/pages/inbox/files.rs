@@ -250,7 +250,7 @@ fn Password() -> Element {
                 kind: "password",
                 value: value(),
                 oninput: move |v| value.set(v),
-                hint: "Suele ser tu número de DNI. Se guarda en el llavero de tu sistema y solo se usa para abrir los PDF.",
+                hint: "Suele ser tu número de DNI. Si tus bancos usan claves distintas, escríbelas separadas por un espacio. Se guardan en el llavero de tu sistema y solo se usan para abrir los PDF.",
             }
             Button { variant: Variant::Secondary, submit: true, disabled: value.read().trim().is_empty(), "Guardar clave" }
         }

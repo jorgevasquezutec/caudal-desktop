@@ -50,10 +50,24 @@ fn server(r: &Request) -> Value {
     })
 }
 
+/// Una clase de encargo. El chat y los documentos pueden ir a la vez: lo que un agente
+/// lee de un archivo no se comparte entre ellos.
+fn errand(access: &Access) -> &'static str {
+    match access {
+        Access::Read => "consulta",
+        Access::Propose => "documentos",
+        Access::Chat(_) => "chat",
+    }
+}
+
 /// Una carpeta propia y estable: ahí guarda cada agente sus conversaciones, y no
 /// encuentra instrucciones ni proyectos de la persona.
 pub fn work_dir(r: &Request) -> io::Result<PathBuf> {
-    let dir = r.data_dir.join("agente");
+    let mut dir = r.data_dir.join("agente");
+    // Lee sus permisos de la carpeta en la que se abre.
+    if r.installed.agent == Agent::Gemini {
+        dir.push(errand(&r.access));
+    }
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
 }
@@ -130,12 +144,7 @@ fn codex(r: &Request, c: &mut Command) {
 /// Sus permisos no bastan: aun negándolo todo, el modelo ve los otros servidores de la
 /// persona. Un agente propio que trae su servidor y ninguna herramienta más, no.
 fn antigravity(r: &Request, c: &mut Command, dir: &std::path::Path, tools: &[Value]) -> io::Result<()> {
-    // Un archivo por clase de encargo: el chat y los documentos pueden ir a la vez.
-    let name = match r.access {
-        Access::Read => "caudal-consulta",
-        Access::Propose => "caudal-documentos",
-        Access::Chat(_) => "caudal-chat",
-    };
+    let name = &format!("caudal-{}", errand(&r.access));
     let agents = dir.join(".agents").join("agents");
     std::fs::create_dir_all(&agents)?;
     let mut caudal = server(r);
@@ -187,19 +196,39 @@ fn gemini(r: &Request, c: &mut Command, dir: &std::path::Path) -> io::Result<()>
 mod tests {
     use super::*;
 
-    #[test]
-    fn antigravity_solo_recibe_lo_de_caudal() {
-        let dir = tempfile::tempdir().unwrap();
-        let request = Request {
-            installed: find::Installed { agent: Agent::Antigravity, path: "/x/agy".into(), model: None },
+    fn request(agent: Agent, access: Access, data_dir: &std::path::Path) -> Request {
+        Request {
+            installed: find::Installed { agent, path: "/x/agente".into(), model: None },
             caudal: "/x/con espacio/caudal".into(),
-            data_dir: dir.path().into(),
-            access: Access::Chat("t1".into()),
+            data_dir: data_dir.into(),
+            access,
             system: "Eres el asistente.\n---\nBreve.".into(),
             prompt: "¿cuánto\ngasté?".into(),
             session: Some("a1".into()),
             timeout: std::time::Duration::from_secs(1),
+        }
+    }
+
+    #[test]
+    fn gemini_no_mezcla_los_permisos_del_chat_con_los_de_los_documentos() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = |access| {
+            let command = build(&request(Agent::Gemini, access, dir.path()), &[]).unwrap();
+            command.as_std().get_current_dir().unwrap().join(".gemini/settings.json")
         };
+        let (chat, documents) = (settings(Access::Chat("t1".into())), settings(Access::Propose));
+        assert_ne!(chat, documents);
+        let args = |path| -> Value {
+            let text = std::fs::read_to_string(path).unwrap();
+            serde_json::from_str::<Value>(&text).unwrap()["mcpServers"]["caudal"]["args"].clone()
+        };
+        assert_eq!((args(chat), args(documents)), (json!(["mcp", "--conversacion", "t1"]), json!(["mcp"])));
+    }
+
+    #[test]
+    fn antigravity_solo_recibe_lo_de_caudal() {
+        let dir = tempfile::tempdir().unwrap();
+        let request = request(Agent::Antigravity, Access::Chat("t1".into()), dir.path());
         let command = build(&request, &[json!({"function": {"name": "resumen_mes"}})]).unwrap();
         let args: Vec<_> = command.as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert!(args.windows(2).any(|a| a == ["--agent", "caudal-chat"]) && args.windows(2).any(|a| a == ["--conversation", "a1"]));

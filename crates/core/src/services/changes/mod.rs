@@ -105,7 +105,7 @@ fn rehearse(db: &Db, before: &[Entry], change: &Change) -> Result<Effect> {
 
 /// Deja un cambio por confirmar. Si no se puede hacer, dice por qué.
 pub fn propose(db: &Db, turn: &str, mut change: Change) -> Result<Entry> {
-    change.pin_dates(db);
+    change.pin(db)?;
     let before = pending(db, turn)?;
     if before.len() >= MAX_PENDING {
         return Err(Error::invalid(format!("Ya hay {MAX_PENDING} cambios por confirmar: confírmalos primero")));
@@ -137,7 +137,8 @@ pub fn amend(db: &Db, turn: &str, id: Option<&str>, fields: serde_json::Map<Stri
     if let Some(args) = json["args"].as_object_mut() {
         args.extend(fields);
     }
-    let change: Change = serde_json::from_value(json).map_err(|e| Error::invalid(e.to_string()))?;
+    let mut change: Change = serde_json::from_value(json).map_err(|e| Error::invalid(e.to_string()))?;
+    change.pin(db)?;
     let effect = rehearse(db, &before, &change)?;
     db.conn.execute(
         "update chat_changes set change = ?1, effect = ?2 where id = ?3",
@@ -151,13 +152,20 @@ pub fn carry(db: &Db, from: &str, to: &str) -> Result<usize> {
     Ok(db.conn.execute("update chat_changes set turn = ?1 where turn = ?2 and status = 'pending'", [to, from])?)
 }
 
-/// Hace todo lo pendiente de una respuesta, o nada.
+/// Hace todo lo pendiente de una respuesta, o nada. Se hace lo que se mostró: si
+/// entretanto cambió algo y saldría distinto, la tarjeta se actualiza y se vuelve a
+/// preguntar.
 pub fn confirm(db: &Db, turn: &str) -> Result<usize> {
-    db.tx(|| {
+    let mut stale = false;
+    let done = db.tx(|| {
         let list = pending(db, turn)?;
         let recorder = Recorder::start(db)?;
         for e in &list {
             let effect = e.change.apply(db)?;
+            if effect != e.effect {
+                stale = true;
+                return Err(Error::invalid("Algo cambió desde que lo viste. Mira otra vez la tarjeta y confirma si sigue bien."));
+            }
             db.conn.execute(
                 "update chat_changes set status = 'done', effect = ?1, undo = ?2, decided_at = ?3 where id = ?4",
                 params![
@@ -170,7 +178,23 @@ pub fn confirm(db: &Db, turn: &str) -> Result<usize> {
         }
         recorder.finish()?;
         Ok(list.len())
-    })
+    });
+    if stale {
+        rehearse_again(db, turn)?;
+    }
+    done
+}
+
+/// Pone en cada tarjeta lo que pasaría ahora.
+fn rehearse_again(db: &Db, turn: &str) -> Result<()> {
+    let list = pending(db, turn)?;
+    for (i, e) in list.iter().enumerate() {
+        // El que ya no se puede hacer se queda como estaba, y al confirmar dirá por qué.
+        if let Ok(effect) = rehearse(db, &list[..i], &e.change) {
+            db.conn.execute("update chat_changes set effect = ?1 where id = ?2", [&serde_json::to_string(&effect)?, &e.id])?;
+        }
+    }
+    Ok(())
 }
 
 /// Descarta uno, o todos los pendientes de una respuesta.

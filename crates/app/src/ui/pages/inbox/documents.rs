@@ -53,6 +53,9 @@ pub fn Waiting() -> Element {
                     if let Some(where_to) = where_to {
                         p { class: "gmail__lead", "Lo que tu agente lea {where_to}. Solo deja propuestas para que las apruebes." }
                     }
+                } else if let Some(name) = work.missing_agent() {
+                    p { class: "gmail__lead", "Elegiste {name} y ahora no responde. Esto espera hasta que vuelva o elijas otro." }
+                    Button { variant: Variant::Link, onclick: move |_| app.go(Route::Agents), "Elegir otro agente" }
                 } else if work.agents.read().is_some() {
                     p { class: "gmail__lead", "Para interpretar esto hace falta un agente: Claude Code, Codex, Antigravity, Gemini CLI u Ollama." }
                     Button { variant: Variant::Link, onclick: move |_| app.go(Route::Agents), "Ver cómo instalar uno" }

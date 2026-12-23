@@ -328,16 +328,19 @@ pub enum Change {
 }
 
 impl Change {
-    /// «Hoy» es el día en que se pidió, aunque se confirme pasada la medianoche.
-    pub(super) fn pin_dates(&mut self, db: &Db) {
+    /// Fija lo que se dejó abierto. «Hoy» es el día en que se pidió, aunque se confirme
+    /// pasada la medianoche; «todo» es lo que había entonces, no lo que llegue después.
+    pub(super) fn pin(&mut self, db: &Db) -> Result<()> {
         let today = db.today();
         match self {
+            Self::Inbox(a) => a.ids = inbox_ids(db, a)?,
             Self::CreateMovement(a) => drop(a.date.get_or_insert(today)),
             Self::Receivable(a) if a.action == ReceivableAction::RegistrarCobro => drop(a.date.get_or_insert(today)),
             Self::Receipt(a) if a.action == ReceiptAction::Crear => drop(a.date.get_or_insert(today)),
             Self::Tax(a) if a.action == TaxAction::MarcarPagado => drop(a.date.get_or_insert(today)),
             _ => {}
         }
+        Ok(())
     }
 
     /// De qué trata lo que se agrega. Dos iguales por confirmar suelen ser una
@@ -562,17 +565,62 @@ fn delete_movements(db: &Db, a: &DeleteMovements) -> Result<Effect> {
     })
 }
 
+/// A qué se refiere «todo» en este momento.
+fn inbox_ids(db: &Db, a: &ChangeInbox) -> Result<Vec<String>> {
+    let ids = |list: Vec<Movement>| list.into_iter().map(|m| m.id).collect();
+    Ok(match a.action {
+        InboxAction::RevisarTodo => ids(to_review(db)?),
+        InboxAction::ExcluirDetectados => {
+            ids([exclusion::card_payment_candidates(db)?, exclusion::own_transfer_candidates(db)?].concat())
+        }
+        _ if !a.ids.is_empty() => a.ids.clone(),
+        InboxAction::RechazarPropuestas => proposals::pending(db)?.into_iter().map(|p| p.id).collect(),
+        // Lo dudoso se aprueba mirándolo, de a uno.
+        InboxAction::AprobarPropuestas => {
+            let mut out = vec![];
+            for p in proposals::pending(db)? {
+                if proposals::warning(db, &p)?.is_none() {
+                    out.push(p.id);
+                }
+            }
+            out
+        }
+    })
+}
+
+fn to_review(db: &Db) -> Result<Vec<Movement>> {
+    movements::list(db, &Filter { reviewed: Some(false), ..Default::default() })
+}
+
 fn inbox(db: &Db, a: &ChangeInbox) -> Result<Effect> {
     let nothing = |what: &str| Err(Error::invalid(format!("No hay {what}")));
+    let only = |mut list: Vec<Movement>| {
+        list.retain(|m| a.ids.contains(&m.id));
+        list
+    };
     match a.action {
-        InboxAction::RevisarTodo => match movements::review_all(db)?.len() {
-            0 => nothing("nada por revisar"),
-            n => Ok(Effect { careful: n >= MANY, ..Effect::new(format!("Dar por revisados {}", moves(n)), vec![]) }),
-        },
+        InboxAction::RevisarTodo => {
+            let list = only(to_review(db)?);
+            if list.is_empty() {
+                return nothing("nada por revisar");
+            }
+            movements::set_reviewed(db, &list.iter().map(|m| m.id.clone()).collect::<Vec<_>>(), true)?;
+            Ok(Effect { careful: list.len() >= MANY, ..Effect::new(format!("Dar por revisados {}", moves(list.len())), headings(&list)) })
+        }
         InboxAction::AprobarPropuestas | InboxAction::RechazarPropuestas => {
-            let mut list = proposals::pending(db)?;
-            if !a.ids.is_empty() {
-                list.retain(|p| a.ids.contains(&p.id));
+            let approve = a.action == InboxAction::AprobarPropuestas;
+            let (mut list, mut doubtful, mut left_out) = (vec![], 0, 0);
+            for p in proposals::pending(db)? {
+                let asked = a.ids.contains(&p.id);
+                if approve && proposals::warning(db, &p)?.is_some() {
+                    *(if asked { &mut doubtful } else { &mut left_out }) += 1;
+                }
+                if asked {
+                    list.push(p);
+                }
+            }
+            if list.is_empty() && left_out > 0 {
+                return Err(Error::invalid("Lo que falta aprobar viene de correos que pueden ser falsos: míralo en Por revisar, o di cuál apruebas"));
             }
             if list.is_empty() {
                 return nothing("propuestas pendientes con esos ids");
@@ -581,15 +629,20 @@ fn inbox(db: &Db, a: &ChangeInbox) -> Result<Effect> {
             if list.len() > MAX_LINES {
                 lines.push(format!("y {} más", list.len() - MAX_LINES));
             }
-            let ids: Vec<_> = list.iter().map(|p| p.id.clone()).collect();
-            let (verb, n) = match a.action {
-                InboxAction::AprobarPropuestas => ("Aprobar", proposals::approve(db, &ids)?),
-                _ => ("Rechazar", proposals::reject(db, &ids)?),
+            if left_out > 0 {
+                lines.push(format!("Aparte queda{} por mirar, de correos que pueden ser falsos", if left_out == 1 { " 1".into() } else { format!("n {left_out}") }));
+            }
+            let warning = match doubtful {
+                0 => None,
+                1 if list.len() == 1 => Some("Tu correo no pudo comprobar que lo mandó quien dice: puede ser falso.".to_owned()),
+                n => Some(format!("{n} de estas vienen de correos que pueden ser falsos: tu correo no pudo comprobar quién los mandó.")),
             };
-            Ok(Effect { careful: true, ..Effect::new(format!("{verb} {}", count(n, "propuesta", "propuestas")), lines) })
+            let ids: Vec<_> = list.iter().map(|p| p.id.clone()).collect();
+            let (verb, n) = if approve { ("Aprobar", proposals::approve(db, &ids)?) } else { ("Rechazar", proposals::reject(db, &ids)?) };
+            Ok(Effect { careful: true, warning, ..Effect::new(format!("{verb} {}", count(n, "propuesta", "propuestas")), lines) })
         }
         InboxAction::ExcluirDetectados => {
-            let (cards, own) = (exclusion::card_payment_candidates(db)?, exclusion::own_transfer_candidates(db)?);
+            let (cards, own) = (only(exclusion::card_payment_candidates(db)?), only(exclusion::own_transfer_candidates(db)?));
             let ids = |list: &[Movement]| list.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
             let n = exclusion::exclude(db, &ids(&cards), ExclusionReason::CardPayment)?
                 + exclusion::exclude(db, &ids(&own), ExclusionReason::OwnTransfer)?;
@@ -963,7 +1016,7 @@ fn receivable(db: &Db, a: &ChangeReceivable) -> Result<Effect> {
             let payment = payment.ok_or_else(|| Error::not_found("Ese ingreso no es un cobro de este por cobrar"))?;
             let new = receivables::unlink_payment(db, &old.id, &payment.id)?;
             let line = format!("El ingreso de {} se queda", format_money(old.currency, payment.movement_amount));
-            Ok(Effect::new(format!("Desvincular un cobro de {who}"), vec![line, owes(&new)]))
+            Ok(Effect { careful: true, ..Effect::new(format!("Desvincular un cobro de {who}"), vec![line, owes(&new)]) })
         }
         A::PosponerCuota => {
             let found = match a.installment {
@@ -1111,7 +1164,8 @@ fn tax(db: &Db, a: &ChangeTax) -> Result<Effect> {
         A::DesmarcarPagado => {
             let period = period()?;
             taxes::unmark_paid(db, period)?;
-            Ok(Effect::new(format!("Quitar el pago del impuesto de {}", period.label().to_lowercase()), vec!["Vuelve a figurar como pendiente".into()]))
+            let title = format!("Quitar el pago del impuesto de {}", period.label().to_lowercase());
+            Ok(Effect { careful: true, ..Effect::new(title, vec!["Vuelve a figurar como pendiente".into()]) })
         }
         A::Ruc => {
             let ruc = need(&a.ruc, "ruc")?;
@@ -1127,7 +1181,7 @@ fn tax(db: &Db, a: &ChangeTax) -> Result<Effect> {
             use chrono::Datelike;
             let year = a.year.unwrap_or_else(|| db.today().year());
             taxes::clear_suspension(db, year)?;
-            Ok(Effect::new(format!("Quitar la suspensión de {year}"), vec![]))
+            Ok(Effect { careful: true, ..Effect::new(format!("Quitar la suspensión de {year}"), vec![]) })
         }
         A::Uit => {
             let (year, value) = (need(&a.year, "year")?, need(&a.amount, "amount")?);

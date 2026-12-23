@@ -39,13 +39,17 @@ fn Agents() -> Element {
     let current = work.agent().map(|i| i.key());
     let unasked = app.read(|db| db.setting::<bool>(UNASKED))?.unwrap_or_default();
     let auto = app.read(|db| db.setting::<bool>(AUTO))?.unwrap_or_default();
-    if found.is_some() && current.is_none() {
+    let missing = work.missing_agent();
+    if found.is_some() && work.working().is_empty() {
         return rsx! { Missing {} };
     }
     rsx! {
         Card { title: "Tu agente",
             div { class: "gmail__card",
                 p { class: "gmail__lead", "Caudal usa el agente que ya tienes en esta computadora, con tu propia sesión y tu plan. Los modelos de Ollama corren aquí mismo: son más lentos y se equivocan más, pero nada sale de tu computadora." }
+                if let Some(name) = missing {
+                    p { class: "settings__warning", role: "status", "Elegiste {name} y ahora no responde. Mientras tanto no se usa ninguno: ábrelo y búscalo otra vez, o elige otro." }
+                }
                 if let Some(found) = found {
                     fieldset { class: "settings__options",
                         legend { class: "settings__legend", "Agente que se usa" }
@@ -68,7 +72,7 @@ fn Agents() -> Element {
                     checked: auto,
                     onchange: move |on| { app.write(|db| db.set_setting(AUTO, &on)); },
                 }
-                p { class: "gmail__lead", "Cada vez que llegue algo que Caudal no entienda, tu agente lo leerá sin preguntarte. Gasta de tu plan y siempre deja propuestas por aprobar." }
+                p { class: "gmail__lead", "Cada vez que llegue algo que Caudal no entienda, lo leerá el agente que elegiste, y solo ese. Gasta de tu plan y siempre deja propuestas por aprobar." }
             }
         }
     }

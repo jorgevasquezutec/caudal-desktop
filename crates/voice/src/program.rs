@@ -59,6 +59,11 @@ impl Program {
     }
 }
 
+/// Lo dictado que quedó en el disco si la app se cerró de golpe mientras se escribía.
+pub fn sweep(data_dir: &Path) {
+    let _ = std::fs::remove_dir_all(data_dir.join("voz").join("dictado"));
+}
+
 struct Folder(PathBuf);
 impl Folder {
     fn create(path: PathBuf) -> std::io::Result<Self> {

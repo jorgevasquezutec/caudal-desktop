@@ -106,6 +106,11 @@ pub fn get(db: &Db, id: &str) -> Result<Proposal> {
         .ok_or_else(|| Error::not_found("La propuesta ya no existe"))
 }
 
+/// Lo que hay que saber del correo del que salió, antes de creerle.
+pub fn warning(db: &Db, p: &Proposal) -> Result<Option<&'static str>> {
+    p.document_id.as_ref().map_or(Ok(None), |id| Ok(documents::get(db, id)?.warning()))
+}
+
 fn validate(db: &Db, payload: &Payload) -> Result<()> {
     match payload {
         Payload::Movement(d) => {

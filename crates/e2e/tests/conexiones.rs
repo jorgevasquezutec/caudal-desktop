@@ -182,6 +182,22 @@ fn lo_que_llega_se_interpreta_solo_si_la_persona_lo_pide() {
 }
 
 #[test]
+fn si_el_agente_elegido_no_esta_no_se_usa_otro() {
+    let dir = files(&[("taller.txt", "Recibimos tu pago de S/ 45.00 por el taller.".as_bytes())]);
+    let mut app = open_with_files(dir.path(), &[("CAUDAL_CLAUDE", FAKE)]);
+    // Eligió un modelo de su computadora y que se interprete solo; ahora Ollama está cerrado.
+    app.db().set_setting("agent.chosen", &"ollama:qwen3.5:9b").unwrap();
+    app.db().set_setting("agent.auto", &true).unwrap();
+    app.reopen();
+    app.go("conexiones").click("Elegir archivos").see("Elegiste qwen3.5:9b · Ollama y ahora no responde");
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    assert_eq!(proposals::count_pending(&app.db()).unwrap(), 0, "no se lo pasa a otro");
+    app.go("asistente").see("Tu agente no está disponible").see("se envía a Anthropic");
+    app.click("Usar Claude Code").see("Pregúntale a tus cuentas");
+    app.go("conexiones").click("Interpretar 1 documento").see("Por aprobar (1)");
+}
+
+#[test]
 fn conectar_gmail_sincronizar_reconectar_y_desconectar() {
     let gmail = FakeGmail::start();
     gmail.deliver("m1", BCP, PURCHASE, PURCHASE_BODY);

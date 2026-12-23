@@ -5,7 +5,7 @@ use crate::ui::kit::{cx, Button, Card, IconButton, ProgressBar, Screen, Variant}
 use crate::ui::markdown::Markdown;
 use crate::ui::state::use_app;
 use crate::ui::work::{privacy, use_work, Found, Message, Voice, Work};
-use caudal_agents::{Agent, Installed};
+use caudal_agents::Agent;
 use caudal_core::services::changes::{self, ChangeStatus, Entry};
 use dioxus::prelude::*;
 
@@ -53,6 +53,22 @@ const MICROPHONE: &str = "M10 2.5a2.5 2.5 0 0 1 2.5 2.5v4.5a2.5 2.5 0 0 1-5 0V5A
 pub fn Missing() -> Element {
     let work = use_work();
     let broken: Vec<Found> = work.agents.read().iter().flatten().filter(|f| f.version.is_none()).cloned().collect();
+    let others = work.working();
+    if let Some(name) = work.missing_agent().filter(|_| !others.is_empty()) {
+        return rsx! {
+            Card { title: "Tu agente no está disponible",
+                p { class: "asistente__lead",
+                    "Elegiste {name} y ahora no responde. Caudal no lo cambia por otro sin preguntarte, porque lo que lee un agente puede irse a la empresa que lo opera. Ábrelo y búscalo otra vez, o elige otro:"
+                }
+                ul { class: "asistente__list",
+                    for agent in others {
+                        Other { key: "{agent.key()}", agent_key: agent.key(), name: agent.label(), where_to: privacy(&agent) }
+                    }
+                }
+                Button { variant: Variant::Link, onclick: move |_| async move { work.look_for_agents().await }, "Buscar otra vez" }
+            }
+        };
+    }
     rsx! {
         Card { title: "Falta un agente",
             p { class: "asistente__lead",
@@ -81,13 +97,26 @@ pub fn Missing() -> Element {
     }
 }
 
+#[component]
+fn Other(agent_key: String, name: String, where_to: String) -> Element {
+    let work = use_work();
+    rsx! {
+        li { class: "asistente__row",
+            div { class: "asistente__row-main",
+                strong { "{name}" }
+                p { class: "asistente__muted", "Lo que lea {where_to}." }
+            }
+            Button { variant: Variant::Secondary, onclick: move |_| work.choose(&agent_key), "Usar {name}" }
+        }
+    }
+}
+
 /// Con qué agente se conversa, si hay más de uno.
 #[component]
 pub fn AgentPicker() -> Element {
     let work = use_work();
     let current = work.agent();
-    let working: Vec<Installed> =
-        work.agents.read().iter().flatten().filter(|f| f.version.is_some()).map(|f| f.installed.clone()).collect();
+    let working = work.working();
     let busy = work.thinking.read().is_some() || work.errand.read().is_some();
     let fixed = working.len() < 2 || busy;
     rsx! {

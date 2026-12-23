@@ -60,7 +60,10 @@ fn to_decide(db: &Db) -> Result<Value> {
     let list = waiting
         .iter()
         .take(MAX_LISTED)
-        .map(|p| Ok(json!({"id": p.id, "text": changes::proposal_line(db, &p.payload)?, "reason": p.reason})))
+        .map(|p| {
+            let text = changes::proposal_line(db, &p.payload)?;
+            Ok(json!({"id": p.id, "text": text, "reason": p.reason, "warning": proposals::warning(db, p)?}))
+        })
         .collect::<Result<Vec<_>>>()?;
     let categories = reports::category_names(db)?;
     let tag_names: HashMap<_, _> = tags::list(db)?.into_iter().map(|t| (t.tag.id, t.tag.name)).collect();

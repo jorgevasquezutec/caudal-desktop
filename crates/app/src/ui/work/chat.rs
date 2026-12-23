@@ -227,6 +227,8 @@ impl Work {
         let list = self.changes_in(turn, ChangeStatus::Pending);
         let done = self.app.write(|db| changes::confirm(db, turn));
         if done.is_none_or(|n| n == 0) {
+            // La tarjeta pudo cambiar.
+            self.app.refresh();
             return false;
         }
         // Lo que se eliminó pudo dejar comprobantes sueltos.

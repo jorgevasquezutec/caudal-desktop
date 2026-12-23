@@ -395,10 +395,20 @@ fn payments(db: &Db, year: i32) -> Result<BTreeMap<Period, TaxPayment>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Lo que confirmó SUNAT no se cambia a mano: es la prueba del pago.
+fn require_unverified(db: &Db, period: Period) -> Result<()> {
+    let verified = db.conn.prepare_cached("select 1 from tax_payments where period = ?1 and source = 'sunat'")?.exists([period])?;
+    if verified {
+        return Err(Error::invalid(format!("El pago de {} está verificado en SUNAT: no se cambia a mano", period.label().to_lowercase())));
+    }
+    Ok(())
+}
+
 /// Marca un mes como pagado, por defecto hoy y por el monto estimado. Volver a
-/// marcarlo lo corrige y le quita la verificación de SUNAT.
+/// marcarlo lo corrige.
 pub fn mark_paid(db: &Db, period: Period, amount: Option<Cents>, paid_on: Option<NaiveDate>) -> Result<()> {
     check_year(period.year)?;
+    require_unverified(db, period)?;
     let amount = match amount {
         Some(a) if a < Cents::ZERO => return Err(Error::invalid("El monto no puede ser negativo")),
         Some(a) => a,
@@ -422,6 +432,7 @@ pub fn mark_paid(db: &Db, period: Period, amount: Option<Cents>, paid_on: Option
 }
 
 pub fn unmark_paid(db: &Db, period: Period) -> Result<()> {
+    require_unverified(db, period)?;
     db.tx(|| {
         db.conn.execute("delete from tax_payments where period = ?1", [period])?;
         // Vuelve a estar pendiente: que vuelva a avisar.
@@ -882,10 +893,10 @@ mod tests {
         assert_eq!((payment.amount, payment.source), (Cents(80_000), PaymentSource::Sunat));
         assert_eq!(payment.reference.as_deref(), Some("1000001"));
 
-        mark_paid(&db, p("2026-10"), Some(Cents(90_000)), None).unwrap();
-        let payment = paid(&db, "2026-10").unwrap();
-        assert_eq!((payment.amount, payment.source, payment.reference), (Cents(90_000), PaymentSource::Manual, None));
-        // La marca manual no se suma a lo verificado.
+        // Ni la persona ni el asistente cambian a mano lo que confirmó SUNAT.
+        for e in [mark_paid(&db, p("2026-10"), Some(Cents(90_000)), None), unmark_paid(&db, p("2026-10"))] {
+            assert!(e.unwrap_err().to_string().contains("verificado en SUNAT"));
+        }
         save_payments(&db, &[sunat("2026-10", 80_000, "2026-11-18", Some("1000001"))]).unwrap();
         assert_eq!(paid(&db, "2026-10").unwrap().amount, Cents(80_000));
     }

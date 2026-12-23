@@ -10,6 +10,7 @@ serde.workspace = true
 serde_json.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 # krilla 0.8 exige Rust 1.92 y el proyecto declara 1.89.
+lopdf = { version = "0.48", default-features = false }
 krilla = { version = "0.7", default-features = false }
 regex = "1"
 rusqlite = { version = "0.44", features = ["bundled", "functions", "backup"] }

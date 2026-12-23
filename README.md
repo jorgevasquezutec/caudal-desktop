@@ -78,6 +78,7 @@ Instala uno y, si pide cuenta, inicia sesión en él desde tu terminal. Caudal l
 Caudal abre el programa oficial tal como lo instalaste. Nunca lee ni guarda tus credenciales. Cuando lo abre, el agente queda
 encerrado: sin terminal, sin archivos y sin web, solo con las herramientas de Caudal. **Lo que el agente lee viaja a la empresa
 que lo opera** (Anthropic, OpenAI o Google), con las condiciones de tu cuenta con ella. Con Ollama no sale de tu computadora.
+Si el que elegiste no está disponible, Caudal espera: nunca pasa tus documentos a otro sin que lo elijas.
 
 Un modelo local pide varios GB de memoria libre, y uno chico se equivoca más: revisa con cuidado lo que propone. Si Ollama está
 en otra máquina tuya, ábrele un túnel y Caudal lo encontrará como si fuera local; con `CAUDAL_OLLAMA` puedes indicar otra dirección:
@@ -94,7 +95,8 @@ toca tus cuentas: deja una tarjeta con lo que cambiaría, y tú confirmas con un
 ### Hablarle
 
 La primera vez, Caudal te ofrece descargar un modelo de voz de 190 MB; si ya tienes instalado el programa `whisper`, usa ese. Lo
-que dices se convierte en texto en tu computadora: el audio no se envía ni se guarda.
+que dices se convierte en texto en tu computadora: el audio no se envía ni se guarda. Con tu `whisper`, pasa por un archivo temporal
+que se borra al terminar.
 
 ### Preguntarle desde tu terminal
 
@@ -134,7 +136,8 @@ conectar, ni los adjuntos, que no están en el respaldo.
 
 Con `CAUDAL_DATA_DIR` puedes elegir otra. La base es un archivo SQLite **sin cifrar**: protégela con el cifrado de tu disco
 (FileVault, BitLocker o LUKS). Los permisos de correo y la clave de tus estados de cuenta no están ahí, sino en el llavero de tu
-sistema.
+sistema. De los correos y archivos que descartas o que ya se registraron no se guarda el contenido, solo lo justo para no volver a
+traerlos; la foto de una boleta queda como comprobante de su movimiento.
 
 ## Desarrollo
 

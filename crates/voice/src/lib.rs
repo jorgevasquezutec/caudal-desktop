@@ -9,7 +9,7 @@ mod whisper;
 
 pub use mic::{Recording, MAX_SECONDS};
 pub use model::{download, installed, remove, MODEL_BYTES};
-pub use program::Program;
+pub use program::{sweep, Program};
 pub use wav::read as read_wav;
 pub use whisper::{silence_logs, Whisper};
 

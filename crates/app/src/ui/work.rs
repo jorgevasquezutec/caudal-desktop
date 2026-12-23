@@ -171,12 +171,31 @@ impl Work {
         self.agents.set(Some(found));
     }
 
-    /// El elegido, o el primero que funcione.
+    /// Los que arrancan.
+    pub fn working(&self) -> Vec<Installed> {
+        self.agents.read().iter().flatten().filter(|f| f.version.is_some()).map(|f| f.installed.clone()).collect()
+    }
+
+    fn chosen(&self) -> Option<String> {
+        self.app.read(|db| db.setting(CHOSEN)).ok().flatten()
+    }
+
+    /// El elegido, o el primero que funcione si nunca se eligió ni se usó uno. Si el
+    /// elegido no está, ninguno: otro podría mandar a una empresa lo que la persona
+    /// quiso que no saliera de su computadora.
     pub fn agent(&self) -> Option<Installed> {
-        let agents = self.agents.read();
-        let working = || agents.iter().flatten().filter(|f| f.version.is_some()).map(|f| &f.installed);
-        let chosen: Option<String> = self.app.read(|db| db.setting(CHOSEN)).ok().flatten();
-        working().find(|i| Some(i.key()) == chosen).or_else(|| working().next()).cloned()
+        let mut working = self.working().into_iter();
+        match self.chosen() {
+            Some(key) => working.find(|i| i.key() == key),
+            None => working.next(),
+        }
+    }
+
+    /// Cómo se llama el elegido, si ahora no está.
+    pub fn missing_agent(&self) -> Option<String> {
+        let key = self.chosen()?;
+        let gone = self.agents.read().is_some() && !self.working().iter().any(|i| i.key() == key);
+        gone.then(|| Installed::label_of(&key))
     }
 
     /// `key` es el de `Installed::key`.
@@ -188,6 +207,10 @@ impl Work {
 
     fn request(&self, access: Access, system: &str, prompt: String, minutes: u64) -> Option<Request> {
         let installed = self.agent()?;
+        // Desde que se usa uno, es el elegido: instalar otro después no lo cambia.
+        if self.chosen().is_none() {
+            self.app.write(|db| db.set_setting(CHOSEN, &installed.key()));
+        }
         let caudal = std::env::current_exe().ok()?;
         // En la computadora de la persona va más lento, y la primera vez tiene que cargarse.
         let minutes = if installed.agent == Agent::Ollama { minutes * 3 } else { minutes };
@@ -214,7 +237,10 @@ impl Work {
             Errand::Categories => (CATEGORIZE, 15),
         };
         let Some(request) = self.request(Access::Propose, BOOKKEEPER, prompt.into(), minutes) else {
-            return self.app.error("No hay ningún agente instalado que funcione. Mira Asistente IA.");
+            return self.app.error(match self.missing_agent() {
+                Some(name) => format!("{name} no está disponible ahora. Ábrelo y búscalo otra vez, o elige otro en Ajustes."),
+                None => "No hay ningún agente instalado que funcione. Mira Asistente IA.".into(),
+            });
         };
         // Un modelo chico a veces termina sin hacer nada. Repetir no cuesta plan: corre en la computadora.
         let mut retries = if request.installed.agent == Agent::Ollama { 1 } else { 0 };
@@ -322,15 +348,26 @@ impl Work {
     /// Solo si la persona activó que se interprete solo: gasta su plan.
     pub fn interpret_if_asked(self) {
         let auto = self.app.peek(|db| db.setting::<bool>(AUTO)).flatten() == Some(true);
-        if auto && self.agent().is_some() && Errand::Documents.pending(self.app) > 0 {
-            self.run_errand(Errand::Documents);
+        if !auto || Errand::Documents.pending(self.app) == 0 {
+            return;
         }
+        spawn_forever(async move {
+            // Pudo abrirse después que Caudal. Si sigue sin estar, los documentos esperan.
+            if self.missing_agent().is_some() {
+                self.look_for_agents().await;
+            }
+            if self.agent().is_some() {
+                self.run_errand(Errand::Documents);
+            }
+        });
     }
 
     /// Al abrir y cada hora.
     pub async fn keep_up(self) {
         self.app.peek(changes::tidy);
         self.app.peek(|db| attachments::sweep(db, &self.app.data_dir()));
+        self.app.peek(|db| documents::forget_contents(db, &self.app.data_dir()));
+        caudal_voice::sweep(&self.app.data_dir());
         loop {
             let dir = self.app.data_dir();
             if let Err(e) = jobs::run(move |db| upkeep::round(db, dir)).await {

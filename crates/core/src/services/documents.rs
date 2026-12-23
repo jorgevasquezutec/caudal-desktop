@@ -9,7 +9,7 @@ use crate::error::{Error, Result};
 use crate::models::{instant_column, text_enum, MovementKind, MovementSource};
 use crate::parsers::{self, Outcome, ParsedMovement, ParserDeps, RawEmail, UserIgnoreRule};
 use crate::services::movements::{self, NewMovement};
-use crate::services::{donation_receipts, fx};
+use crate::services::{attachments, donation_receipts, fx};
 use crate::text::same_merchant;
 use crate::Db;
 use chrono::{DateTime, Utc};
@@ -123,6 +123,33 @@ pub fn delete(db: &Db, data_dir: &Path, id: &str) -> Result<()> {
     db.conn.execute("delete from documents where id = ?1", [id])?;
     if let Some(path) = doc.path {
         let _ = std::fs::remove_file(data_dir.join(path));
+    }
+    Ok(())
+}
+
+/// Al abrir la app: de lo descartado y de lo terminado no se guarda el contenido, solo
+/// lo justo para no volver a traerlo. La foto de la que salió un movimiento queda como
+/// su comprobante.
+pub fn forget_contents(db: &Db, data_dir: &Path) -> Result<()> {
+    let settled = [DocumentStatus::Ignored, DocumentStatus::Done];
+    let mut st = db.conn.prepare(
+        "select * from documents where status in (?1, ?2) and (body <> '' or path is not null)",
+    )?;
+    let list = st.query_map(settled, from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    for d in list {
+        if let Some(file) = d.path.as_ref().map(|p| data_dir.join(p)).filter(|f| f.is_file()) {
+            let mut st = db.conn.prepare_cached(
+                "select id from movements m where document_id = ?1
+                    and not exists (select 1 from attachments a where a.movement_id = m.id)",
+            )?;
+            let movements = st.query_map([&d.id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
+            let content = std::fs::read(&file)?;
+            for id in movements {
+                attachments::add(db, data_dir, &id, d.filename.as_deref().unwrap_or("foto"), &content)?;
+            }
+            std::fs::remove_file(file)?;
+        }
+        db.conn.execute("update documents set body = '', path = null where id = ?1", [&d.id])?;
     }
     Ok(())
 }
@@ -593,6 +620,32 @@ mod tests {
         assert!(get(&db, &r.document_id).unwrap().warning().is_some());
         let real = ingest_email(&db, "r", &bank_mail(), &NoPdf).unwrap();
         assert!(real.created == 1 && get(&db, &real.document_id).unwrap().warning().is_none());
+    }
+
+    #[test]
+    fn de_lo_descartado_y_lo_terminado_no_queda_el_contenido() {
+        const PNG: &[u8] = b"\x89PNG\r\n\x1a\nfoto";
+        let (db, dir) = (db(), tempfile::tempdir().unwrap());
+        let photo = |name: &str| {
+            let data = [PNG, name.as_bytes()].concat();
+            ingest_file(&db, dir.path(), name, "image/png", &data, FileContent::Text(String::new())).unwrap().document_id
+        };
+        let mail = ingest_email(&db, "m", &unknown_mail("Compra"), &NoPdf).unwrap().document_id;
+        let (dropped, used, waiting) = (photo("mala.png"), photo("boleta.png"), photo("nueva.png"));
+        let m = movements::create(&db, NewMovement { document: Some((used.clone(), 0)), ..NewMovement::expense(Cents(100)) }).unwrap();
+        for (id, status) in [(&mail, DocumentStatus::Ignored), (&dropped, DocumentStatus::Ignored), (&used, DocumentStatus::Done)] {
+            set_status(&db, id, status, None).unwrap();
+        }
+        for _ in 0..2 {
+            forget_contents(&db, dir.path()).unwrap();
+        }
+        let left = |id: &str| get(&db, id).map(|d| (d.body.is_empty(), d.path.is_none())).unwrap();
+        assert_eq!((left(&mail), left(&dropped), left(&used), left(&waiting).1), ((true, true), (true, true), (true, true), false));
+        assert_eq!(std::fs::read_dir(dir.path().join("documentos")).unwrap().count(), 1);
+        let receipts = attachments::list(&db, &m.id).unwrap();
+        assert_eq!(receipts.iter().map(|a| a.filename.as_str()).collect::<Vec<_>>(), ["boleta.png"]);
+        // Sigue sabiendo que ya lo vio.
+        assert_eq!(known_ids(&db, &["m".into()]).unwrap().len(), 1);
     }
 
     #[test]

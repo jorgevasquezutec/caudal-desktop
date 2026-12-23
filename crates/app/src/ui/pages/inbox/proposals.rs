@@ -8,7 +8,7 @@ use caudal_core::dates::relative_date;
 use caudal_core::models::{Category, MovementKind};
 use caudal_core::money::{format_money, Currency};
 use caudal_core::services::proposals::{self, MovementDraft, Payload, Proposal};
-use caudal_core::services::{categories, documents, movements};
+use caudal_core::services::{categories, movements};
 use caudal_core::Db;
 use dioxus::prelude::*;
 
@@ -47,10 +47,7 @@ pub fn Proposals() -> Element {
         return rsx! {};
     }
     let total = pending.len();
-    let warning = |p: &Proposal| {
-        p.document_id.as_ref().map_or(Ok(None), |id| app.read(|db| documents::get(db, id)).map(|d| d.warning()))
-    };
-    let pending = pending.into_iter().map(|p| Ok((warning(&p)?, p))).collect::<caudal_core::Result<Vec<_>>>()?;
+    let pending = pending.into_iter().map(|p| Ok((app.read(|db| proposals::warning(db, &p))?, p))).collect::<caudal_core::Result<Vec<_>>>()?;
     // Lo dudoso se aprueba mirándolo, de a uno.
     let ids: Vec<String> = pending.iter().filter(|(w, _)| w.is_none()).map(|(_, p)| p.id.clone()).collect();
     let safe = ids.len();

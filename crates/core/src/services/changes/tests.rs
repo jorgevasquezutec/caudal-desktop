@@ -3,7 +3,7 @@ use crate::dates::{from_iso, parse_date, Period};
 use crate::models::MovementKind::Expense;
 use crate::money::{Cents, Percent};
 use crate::services::movements::{self, Filter, NewMovement};
-use crate::services::{allocations, categories, names, proposals, receivables, recurring, rhe, rules, tags, taxes};
+use crate::services::{allocations, categories, documents, names, proposals, receivables, recurring, rhe, rules, tags, taxes};
 use serde_json::{json, Value};
 
 fn db() -> Db {
@@ -288,6 +288,96 @@ fn no_deshace_encima_de_una_correccion_posterior() {
     assert_eq!(movements::get(&db, &m.id).unwrap().amount, Cents(900));
 }
 
+/// Un documento con una propuesta de gasto. `fake`: el correo no probó quién lo mandó.
+fn suggested(db: &Db, id: &str, amount: i64, fake: bool) -> String {
+    let mail = crate::parsers::RawEmail {
+        from: "Tienda <ventas@tienda.example>".into(),
+        subject: format!("Compra {id}"),
+        body: "<p>Gracias por tu compra</p>".into(),
+        unproven_sender: fake,
+        ..Default::default()
+    };
+    struct NoPdf;
+    impl crate::parsers::ParserDeps for NoPdf {
+        fn pdf_layout(&self, _: &[u8], _: Option<&str>) -> std::result::Result<String, String> {
+            Err("sin PDF".into())
+        }
+        fn pdf_raw_first_page(&self, _: &[u8]) -> std::result::Result<String, String> {
+            Err("sin PDF".into())
+        }
+        fn statement_secret(&self, _: &str) -> Option<String> {
+            None
+        }
+    }
+    let document = documents::ingest_email(db, id, &mail, &NoPdf).unwrap().document_id;
+    let batch = proposals::Batch { document_id: Some(&document), ..Default::default() };
+    proposals::propose(db, batch, vec![(expense(amount), None)]).unwrap().0.remove(0).id
+}
+
+fn expense(amount: i64) -> proposals::Payload {
+    proposals::Payload::Movement(serde_json::from_value(json!({"kind": "expense", "amount": amount, "currency": "PEN", "date": "2026-07-10"})).unwrap())
+}
+
+#[test]
+fn aprobar_todas_es_solo_lo_que_se_mostro() {
+    let db = db();
+    let (first, second) = (suggested(&db, "a", 10, false), suggested(&db, "b", 20, false));
+    let card = propose(&db, "t", change("inbox", json!({"action": "aprobar_propuestas"}))).unwrap().effect;
+    assert_eq!((card.title.as_str(), card.lines.len(), card.careful), ("Aprobar 2 propuestas", 2, true));
+    // Llega otra antes de confirmar: se queda esperando.
+    let late = suggested(&db, "c", 9_999, false);
+    confirm(&db, "t").unwrap();
+    let left: Vec<_> = proposals::pending(&db).unwrap().into_iter().map(|p| p.id).collect();
+    assert_eq!(left, [late]);
+    assert_eq!(movements::count(&db, &Filter::default()).unwrap(), 2);
+    assert!([first, second].iter().all(|id| proposals::get(&db, id).unwrap().result_id.is_some()));
+}
+
+#[test]
+fn si_algo_cambio_desde_que_se_mostro_se_vuelve_a_preguntar() {
+    let db = db();
+    let id = suggested(&db, "a", 10, false);
+    propose(&db, "t", change("inbox", json!({"action": "aprobar_propuestas"}))).unwrap();
+    let proposals::Payload::Movement(draft) = expense(500) else { unreachable!() };
+    proposals::edit(&db, &id, draft).unwrap();
+    assert!(confirm(&db, "t").unwrap_err().to_string().contains("Algo cambió"));
+    assert_eq!(movements::count(&db, &Filter::default()).unwrap(), 0);
+    let card = pending(&db, "t").unwrap().remove(0);
+    assert!(card.effect.lines[0].contains("S/ 500.00"), "la tarjeta dice lo nuevo: {:?}", card.effect);
+    assert_eq!(confirm(&db, "t").unwrap(), 1);
+}
+
+#[test]
+fn lo_que_puede_ser_falso_no_se_aprueba_en_grupo() {
+    let db = db();
+    let fake = suggested(&db, "falso", 700, true);
+    let all = || change("inbox", json!({"action": "aprobar_propuestas"}));
+    assert!(propose(&db, "t", all()).unwrap_err().to_string().contains("pueden ser falsos"));
+    suggested(&db, "bueno", 10, false);
+    let card = propose(&db, "t", all()).unwrap().effect;
+    assert_eq!((card.title.as_str(), card.warning.is_none()), ("Aprobar 1 propuesta", true));
+    assert!(card.lines.last().unwrap().contains("queda 1 por mirar"), "{card:?}");
+    // Pedido por su nombre se puede, con el aviso a la vista.
+    let one = propose(&db, "u", change("inbox", json!({"action": "aprobar_propuestas", "ids": [fake]}))).unwrap().effect;
+    assert!(one.warning.unwrap().contains("puede ser falso"));
+}
+
+#[test]
+fn revisar_todo_no_alcanza_a_lo_que_llega_despues() {
+    let db = db();
+    let bank = |who: &str| {
+        let new = NewMovement { source: crate::models::MovementSource::Email, counterparty: Some(who.into()), ..NewMovement::expense(Cents(100)) };
+        movements::create(&db, new).unwrap().id
+    };
+    bank("Taxi");
+    let card = propose(&db, "t", change("inbox", json!({"action": "revisar_todo"}))).unwrap().effect;
+    assert!(card.lines[0].contains("Taxi"), "{card:?}");
+    let late = bank("Bodega");
+    confirm(&db, "t").unwrap();
+    let waiting = movements::list(&db, &Filter { reviewed: Some(false), ..Default::default() }).unwrap();
+    assert_eq!(waiting.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), [late]);
+}
+
 #[test]
 fn lo_que_no_se_puede_hacer_se_dice_al_pedirlo() {
     let db = db();
@@ -313,6 +403,8 @@ fn borrar_y_cambiar_muchos_siempre_se_pregunta() {
     assert!(!careful("edit_movements", json!({"ids": ids[1..MANY].to_vec(), "excluded": true})));
     assert!(careful("edit_movements", json!({"ids": ids[1..].to_vec(), "note": "x"})));
     assert!(!careful("create_movement", json!({"kind": "expense", "amount": 5})));
+    taxes::mark_paid(&db, Period::parse("2026-06").unwrap(), Some(Cents(100)), None).unwrap();
+    assert!(careful("tax", json!({"action": "desmarcar_pagado", "period": "2026-06"})));
 }
 
 #[test]

@@ -71,6 +71,12 @@ impl Installed {
             None => self.agent.name().to_owned(),
         }
     }
+    /// Cómo se llama el de esta `key`, aunque ya no esté.
+    pub fn label_of(key: &str) -> String {
+        let (binary, model) = key.split_once(':').map_or((key, None), |(b, m)| (b, Some(m)));
+        let name = Agent::ALL.into_iter().find(|a| a.binary() == binary).map_or(binary, |a| a.name());
+        model.map_or(name.to_owned(), |m| format!("{m} · {name}"))
+    }
     /// Un aviso si usar este modelo puede dejar a la computadora sin memoria.
     pub fn warning(&self) -> Option<String> {
         let model = self.model.as_ref()?;
@@ -256,6 +262,12 @@ mod tests {
             std::fs::write(&target, "").unwrap();
             assert_eq!(shim_target(&bin.join("x.cmd")), Some(target));
         }
+    }
+
+    #[test]
+    fn dice_como_se_llama_uno_que_ya_no_esta() {
+        assert_eq!(Installed::label_of("codex"), "Codex");
+        assert_eq!(Installed::label_of("ollama:qwen3.5:9b"), "qwen3.5:9b · Ollama");
     }
 
     #[test]
