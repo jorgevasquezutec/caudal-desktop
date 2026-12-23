@@ -28,8 +28,15 @@ fn open_detail<'a>(app: &'a mut App, who: &str) -> &'a mut App {
     app.js("document.querySelector('tr[id^=\"fila-\"]').click()");
     app.see("Editar movimiento")
 }
+fn files_in(dir: &Path) -> usize {
+    std::fs::read_dir(dir).map_or(0, |d| d.flatten().filter(|e| e.path().is_file()).count())
+}
 fn stored(data_dir: &Path) -> usize {
-    std::fs::read_dir(data_dir.join("attachments")).map_or(0, |d| d.count())
+    files_in(&data_dir.join("attachments"))
+}
+/// Los apartados por 30 días, por si el movimiento vuelve.
+fn set_aside(data_dir: &Path) -> usize {
+    files_in(&data_dir.join("attachments/sueltos"))
 }
 /// Una carpeta con lo que "elegirá" el diálogo de archivos.
 fn folder(files: &[(&str, &[u8])]) -> tempfile::TempDir {
@@ -58,11 +65,11 @@ fn adjunta_abre_y_borra_un_comprobante() {
 
     app.click("Eliminar boleta.pdf").see("boleta.pdf se borra para siempre").click("Cancelar").see("15 B");
     app.click("Eliminar boleta.pdf").click("Eliminar").see("Sin comprobante, este gasto");
-    assert_eq!(stored(app.data_dir()), 0);
+    assert_eq!((stored(app.data_dir()), set_aside(app.data_dir())), (0, 0), "este sí se borra para siempre");
 }
 
 #[test]
-fn borrar_el_movimiento_borra_sus_archivos() {
+fn borrar_el_movimiento_aparta_sus_archivos() {
     let files = folder(&[("boleta.pdf", PDF)]);
     let seed = |db: &Db| {
         movement(db, 4_500, "FARMACIA SALUD", MovementKind::Expense);
@@ -71,7 +78,7 @@ fn borrar_el_movimiento_borra_sus_archivos() {
     open_detail(&mut app, "FARMACIA SALUD").click("+ Adjuntar comprobante").see("boleta.pdf");
     app.click("Eliminar este movimiento").click("Eliminar").see("Movimiento eliminado");
     assert!(all(&app.db()).is_empty());
-    assert_eq!(stored(app.data_dir()), 0);
+    assert_eq!((stored(app.data_dir()), set_aside(app.data_dir())), (0, 1));
 }
 
 #[test]
@@ -85,12 +92,12 @@ fn un_ingreso_que_aun_no_pagan_pasa_a_por_cobrar() {
 
     open_detail(&mut app, "Talleres Norte SAC").dont_see("no sustenta una deducción");
     app.click("Aún no me pagan → pasar a Por cobrar").see("deja de contar hasta que registres el cobro");
-    app.see("Sus comprobantes se borran.").fill("¿Cuándo te pagan?", &due.to_string()).click("Pasar a Por cobrar");
+    app.see("Sus comprobantes se quitan y se borran a los 30 días.").fill("¿Cuándo te pagan?", &due.to_string()).click("Pasar a Por cobrar");
     app.see("El ingreso pasó a Por cobrar").see("Por cobrar (1)").click("Ver").see("Faltan S/ 800.00");
     let db = app.db();
     assert!(all(&db).is_empty());
     assert_eq!(receivables::list(&db).unwrap()[0].next_due_on, Some(due));
-    assert_eq!(stored(app.data_dir()), 0);
+    assert_eq!((stored(app.data_dir()), set_aside(app.data_dir())), (0, 1));
 }
 
 #[test]

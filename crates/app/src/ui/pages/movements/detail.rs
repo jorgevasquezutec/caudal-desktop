@@ -199,7 +199,7 @@ fn NotPaidYet(movement_id: String, onclose: EventHandler<()>) -> Element {
         div { class: "recategorize-drawer__receivable-block",
             span { class: "recategorize-drawer__hint",
                 "Este ingreso deja de contar hasta que registres el cobro."
-                if has_files { " Sus comprobantes se borran." }
+                if has_files { " Sus comprobantes se quitan y se borran a los 30 días." }
             }
             DateField { label: "¿Cuándo te pagan?", value: due_on(), onchange: move |d| due_on.set(d) }
             if let Some(e) = error() {

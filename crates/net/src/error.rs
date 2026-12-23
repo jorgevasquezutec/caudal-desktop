@@ -93,7 +93,8 @@ impl From<std::io::Error> for Error {
 /// Los errores de `reqwest` incluyen la URL en su texto: aquí solo se conserva la causa.
 impl From<reqwest::Error> for Error {
     fn from(e: reqwest::Error) -> Self {
-        if e.is_timeout() {
+        // Hay redes que no rechazan la conexión: solo no contestan. Eso también es no tener conexión.
+        if e.is_timeout() && !e.is_connect() {
             Self::Timeout
         } else {
             Self::Offline

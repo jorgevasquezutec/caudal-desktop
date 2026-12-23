@@ -200,13 +200,15 @@ mod tests {
     #[cfg(unix)]
     mod con_un_pdftotext_falso {
         use super::*;
-        use std::os::unix::fs::PermissionsExt;
 
         fn fake(script: &str) -> (tempfile::TempDir, PathBuf) {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("pdftotext");
-            std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            // Lo escribe otro proceso. Si lo abriera este, un programa lanzado a la vez
+            // por otra prueba heredaría el archivo abierto y Linux no dejaría ejecutarlo.
+            let write = r#"printf '#!/bin/sh\n%s\n' "$2" > "$1" && chmod 700 "$1""#;
+            let status = Command::new("/bin/sh").args(["-c", write, "sh"]).arg(&path).arg(script).status();
+            assert!(status.unwrap().success());
             assert_eq!(find_in([dir.path().to_owned()].into_iter()).as_deref(), Some(path.as_path()));
             (dir, path)
         }
