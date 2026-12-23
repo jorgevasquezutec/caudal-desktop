@@ -1,0 +1,57 @@
+.stat-card__card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--spacing-lg) var(--spacing-xl);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 190px;
+  flex: 1;
+}
+
+.stat-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+}
+
+.stat-card__label {
+  font-size: var(--font-size-caption);
+  color: var(--color-secondary-ink);
+}
+
+.stat-card__amount {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-title);
+  color: var(--color-primary-ink);
+  letter-spacing: -0.01em;
+}
+
+.stat-card__income .stat-card__amount {
+  color: var(--color-success-text);
+}
+
+.stat-card__expense .stat-card__amount {
+  color: var(--color-critical-text);
+}
+
+.stat-card__balance.stat-card__negative .stat-card__amount {
+  color: var(--color-critical-text);
+}
+
+.stat-card__balance.stat-card__positive .stat-card__amount {
+  color: var(--color-success-text);
+}
+
+@media (max-width: 480px) {
+  .stat-card__card {
+    min-width: calc(50% - var(--spacing-lg));
+    padding: var(--spacing-md);
+  }
+
+  .stat-card__amount {
+    font-size: var(--font-size-subtitle);
+  }
+}

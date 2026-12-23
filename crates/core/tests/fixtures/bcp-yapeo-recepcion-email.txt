@@ -1,0 +1,625 @@
+
+<!DOCTYPE html>
+<html>
+  <head>
+    <title></title>
+    <meta http-equiv=3D"Content-Type" content=3D"text/html; charset=3Dutf-8=
+" />
+    <meta name=3D"format-detection" content=3D"telephone=3Dno" />
+    <style type=3D"text/css">
+      body {
+        background: #f2f2f2;
+        margin: 0;
+        padding: 0;
+      }
+      img {
+        height: auto;
+      }
+      u + #body a {
+        color: inherit;
+        cursor: text !important;
+        text-decoration: none;
+        font-size: inherit;
+        font-family: inherit;
+        font-weight: inherit;
+        line-height: inherit;
+      }
+      .ExternalClass * {
+        line-height: 100%;
+      }
+      a {
+        text-decoration: none;
+        color: inherit;
+      }
+   =20
+</style>
+  </head>
+  <body
+    id=3D"body"
+    yahoo
+    bgcolor=3D"#ffffff"
+    leftmargin=3D"0"
+    topmargin=3D"0"
+    marginwidth=3D"0"
+    marginheight=3D"0"
+  >
+    <table
+      width=3D"600"
+      cellpadding=3D"0"
+      cellspacing=3D"0"
+      border=3D"0"
+      align=3D"center"
+      style=3D"background-color: #ffffff"
+    >
+      <!-- ::::::::::::::::::::::::::::::::::-->
+      <!-- inicio.BODY ::::::::::::::::::::::-->
+      <!-- ::::::::::::::::::::::::::::::::::-->
+      <!-- inicio.header ::::::::::::::::::::::-->
+      <tr>
+        <td valign=3D"top" align=3D"center">
+          <img src=3D"https://almacenbcp01.blob.core.windows.net/bcp/NOTIFI=
+CACIONES-TD-TC/IdTemplate/ccm1_ttib_003_002/header.png" alt=3D"" width=3D"6=
+00"/>
+        </td>
+      </tr>
+      <!-- fin.header ::::::::::::::::::::::-->
+      <tr>
+        <td height=3D"32px" style=3D"border-spacing: 0px">=C2=A0</td>
+      </tr>
+      <!-- inicio.saludo ::::::::::::::::::::::-->
+      <tr>
+        <td>
+          <p
+            style=3D"
+              font-family: Arial, Tahoma, Helvetica;
+              font-size: 16px;
+              line-height: 24px;
+              text-align: left;
+              margin: 0px 24px 0px 24px;
+              color: #1c2e46;
+            "
+          >
+            Hola <b>Ana,</b>
+          </p>
+          <p
+            style=3D"
+              font-family: Arial, Tahoma, Helvetica;
+              font-size: 24px;
+              line-height: 32px;
+              text-align: left;
+              margin: 24px 24px 0px 24px;
+              color: #002b93;
+            "
+          >
+            Recibiste un <b>yapeo de S/ 33.25</b> de Condor Paucar Rosa Elena.
+          </p>
+          <p
+            style=3D"
+              font-family: Arial, Tahoma, Helvetica;
+              font-size: 16px;
+              line-height: 24px;
+              text-align: left;
+              margin: 24px 24px 0px 24px;
+              color: #1c2e46;
+            "
+          >
+            Por tu seguridad te enviamos los <b>datos de tu yapeo.</b>
+          </p>
+        </td>
+      </tr>
+      <!-- fin.saludo ::::::::::::::::::::::-->
+      <tr>
+        <td height=3D"40px" style=3D"border-spacing: 0px">=C2=A0</td>
+      </tr>
+      <!-- inicio.tabla_montos ::::::::::::::::::::::-->
+      <tr>
+        <td>
+          <p
+            style=3D"
+              font-family: Arial, Tahoma, Helvetica;
+              font-size: 16px;
+              line-height: 24px;
+              text-align: left;
+              margin: 0px 24px 0px 24px;
+              color: #002a8d;
+            "
+          >
+            <b>Monto</b>
+          </p>
+        </td>
+      </tr>
+      <tr>
+        <td height=3D"16px" style=3D"border-spacing: 0px">=C2=A0</td>
+      </tr>
+      <tr>
+        <td>
+          <table
+            width=3D"552"
+            cellpadding=3D"0"
+            cellspacing=3D"0"
+            border=3D"0"
+            align=3D"center"
+          >
+            <tr>
+              <td
+                style=3D"
+                  width: 276px;
+                  -webkit-text-size-adjust: none;
+                  font-family: Arial, Tahoma, Helvetica;
+                  font-size: 14px;
+                  line-height: 24px;
+                  padding: 24px 0px 24px 0px;
+                  color: #202e44;
+                  text-align: left;
+                  border-bottom: 1px solid #eaeff5;
+                "
+                bgcolor=3D"#ffffff"
+                valign=3D"top"
+              >
+                Monto recibido
+              </td>
+              <td
+                style=3D"
+                  -webkit-text-size-adjust: none;
+                  font-family: Arial, Tahoma, Helvetica;
+                  font-size: 14px;
+                  line-height: 24px;
+                  padding: 24px 0px 24px 0px;
+                  color: #202e44;
+                  text-align: right;
+                  border-bottom: 1px solid #eaeff5;
+                "
+                bgcolor=3D"#ffffff"
+                valign=3D"top"
+              >
+                <b>S/ 33.25</b>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+      <!-- fin.tabla_montos ::::::::::::::::::::::-->
+      <tr>
+        <td height=3D"40px" style=3D"border-spacing: 0px">=C2=A0</td>
+      </tr>
+      <!-- inicio.tabla_datos ::::::::::::::::::::::-->
+      <tr>
+        <td>
+          <p
+            style=3D"
+              font-family: Arial, Tahoma, Helvetica;
+              font-size: 16px;
+              line-height: 24px;
+              text-align: left;
+              margin: 0px 24px 0px 24px;
+              color: #002a8d;
+            "
+          >
+            <b>Datos de la operaci=C3=B3n</b>
+          </p>
+        </td>
+      </tr>
+      <tr>
+        <td height=3D"16px" style=3D"border-spacing: 0px">=C2=A0</td>
+      </tr>
+      <tr>
+        <td>
+          <table
+            width=3D"552"
+            cellpadding=3D"0"
+            cellspacing=3D"0"
+            border=3D"0"
+            align=3D"center"
+          >
+            <tr>
+              <td
+                style=3D"
+                  width: 276px;
+                  -webkit-text-size-adjust: none;
+                  font-family: Arial, Tahoma, Helvetica;
+                  font-size: 14px;
+                  line-height: 24px;
+                  padding: 24px 0px 24px 0px;
+                  color: #202e44;
+                  text-align: left;
+                  border-bottom: 1px solid #eaeff5;
+                "
+                bgcolor=3D"#FFFFFF"
+                valign=3D"top"
+              >
+                Operaci=C3=B3n realizada
+              </td>
+              <td
+                style=3D"
+                  -webkit-text-size-adjust: none;
+                  font-family: Arial, Tahoma, Helvetica;
+                  font-size: 14px;
+                  line-height: 24px;
+                  padding: 24px 0px 24px 0px;
+                  color: #202e44;
+                  text-align: right;
+                  border-bottom: 1px solid #eaeff5;
+                "
+                bgcolor=3D"#FFFFFF"
+                valign=3D"top"
+              >
+                <b>Yapeo a celular</b>
+              </td>
+            </tr>
+            <tr>
+              <td
+                style=3D"
+                  width: 276px;
+                  -webkit-text-size-adjust: none;
+                  font-family: Arial, Tahoma, Helvetica;
+                  font-size: 14px;
+                  line-height: 24px;
+                  padding: 24px 0px 24px 0px;
+                  color: #202e44;
+                  text-align: left;
+                  border-bottom: 1px solid #eaeff5;
+                "
+                bgcolor=3D"#ffffff"
+                valign=3D"top"
+              >
+                Fecha y hora
+              </td>
+              <td
+                style=3D"
+                  -webkit-text-size-adjust: none;
+                  font-family: Arial, Tahoma, Helvetica;
+                  font-size: 14px;
+                  line-height: 24px;
+                  padding: 24px 0px 24px 0px;
+                  color: #202e44;
+                  text-align: right;
+                  border-bottom: 1px solid #eaeff5;
+                "
+                bgcolor=3D"#ffffff"
+                valign=3D"top"
+              >
+                <b>28 de enero de 2026 - 08:10 AM</b>
+              </td>
+            </tr>
+            <tr>
+              <td
+                style=3D"
+                  width: 276px;
+                  -webkit-text-size-adjust: none;
+                  font-family: Arial, Tahoma, Helvetica;
+                  font-size: 14px;
+                  line-height: 24px;
+                  padding: 24px 0px 24px 0px;
+                  color: #202e44;
+                  text-align: left;
+                  border-bottom: 1px solid #eaeff5;
+                "
+                bgcolor=3D"#ffffff"
+                valign=3D"top"
+              >
+                Enviado por
+              </td>
+              <td
+                style=3D"
+                  -webkit-text-size-adjust: none;
+                  font-family: Arial, Tahoma, Helvetica;
+                  font-size: 14px;
+                  line-height: 24px;
+                  padding: 24px 0px 24px 0px;
+                  color: #202e44;
+                  text-align: right;
+                  border-bottom: 1px solid #eaeff5;
+                "
+                bgcolor=3D"#ffffff"
+                valign=3D"top"
+              >
+                <b>Condor Paucar Rosa Elena</b>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+      <!-- fin.tabla_datos ::::::::::::::::::::::-->
+      <tr>
+        <td height=3D"40px" style=3D"border-spacing: 0px">=C2=A0</td>
+      </tr>
+      <!-- inicio.banner_informativo ::::::::::::::::::::::-->
+      <tr>
+        <td>
+          <table
+            style=3D"
+              background-color: #EBF4FF;
+              border-radius: 0px;
+              margin: 0px 24px 0px 24px;
+            "
+            width=3D"552"
+            cellpadding=3D"0"
+            cellspacing=3D"0"
+            border=3D"0"
+            align=3D"center"
+          >
+            <tr>
+              <td valign=3D"top" align=3D"right" width=3D"72">
+                <img style=3D"margin: 37px 0px 24px 16px; display: block" s=
+rc=3D"https://almacenbcp01.blob.core.windows.net/bcp/NOTIFICACIONES-TD-TC/I=
+dTemplate/ccm1_ttib_003_002/icon1.png" alt=3D"" width=3D"72"/>
+              </td>
+              <td valign=3D"center" align=3D"center" width=3D"16">
+                <strong>=C2=A0</strong>
+              </td>
+              <td width=3D"360" valign=3D"center">
+                <p
+                  style=3D"
+                    font-family: Arial, Tahoma, Helvetica;
+                    font-size: 16px;
+                    line-height: 24px;
+                    color: #0a47f0;
+                    text-align: left;
+                    margin: 32px 0px 8px 0px;
+                  "
+                >
+                  <b>=C2=BFNo reconoces esta operaci=C3=B3n?</b>
+                </p>
+                <p
+                  style=3D"
+                    font-family: Arial, Tahoma, Helvetica;
+                    font-size: 16px;
+                    line-height: 24px;
+                    color: #1c2e46;
+                    text-align: left;
+                    margin: 0px 24px 0px 0px;
+                  "
+                >
+                  Comun=C3=ADcate inmediatamente con nosotros al
+                </p>
+                <p
+                  style=3D"
+                    font-family: Arial, Tahoma, Helvetica;
+                    font-size: 16px;
+                    line-height: 24px;
+                    color: #1c2e46;
+                    text-align: left;
+                    margin: 0px 24px 32px 0px;
+                  "
+                >
+                  (01) 311<span>-</span>9898 anexo *911 para ayudarte a ver=
+ificarla.
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+      <!-- fin.banner_informativo ::::::::::::::::::::::-->
+      <tr>
+        <td height=3D"40px" style=3D"border-spacing: 0px">=C2=A0</td>
+      </tr>
+      <!-- inicio.mensaje_cierre ::::::::::::::::::::::-->
+      <tr>
+        <td>
+          <p
+            style=3D"
+              font-family: Arial, Tahoma, Helvetica;
+              font-size: 16px;
+              line-height: 32px;
+              text-align: left;
+              margin: 0px 24px 0px 24px;
+              color: #002b93;
+            "
+          >
+            <b>=C2=A1Seguimos transformando tus planes en realidad!</b>
+          </p>
+        </td>
+      </tr>
+      <!-- fin.mensaje_cierre ::::::::::::::::::::::-->
+      <tr>
+        <td height=3D"40px" style=3D"border-spacing: 0px">=C2=A0</td>
+      </tr>
+      <!-- inicio.footer ::::::::::::::::::::::-->
+      <tr>
+        <td valign=3D"center" align=3D"center" width=3D"600">
+          <img src=3D"https://almacenbcp01.blob.core.windows.net/bcp/NOTIFI=
+CACIONES-TD-TC/IdTemplate/ccm1_ttib_003_002/cierre.png" alt=3D"" width=3D"6=
+00" style=3D"display: block"/>
+        </td>
+      </tr>
+      <!-- fin.footer ::::::::::::::::::::::-->
+      <tr>
+        <td height=3D"24px" style=3D"border-spacing: 0px">=C2=A0</td>
+      </tr>
+      <!-- inicio.legal ::::::::::::::::::::::-->
+      <tr>
+        <td>
+          <table
+            align=3D"center"
+            width=3D"552"
+            cellpadding=3D"0"
+            cellspacing=3D"0"
+            border=3D"0"
+          >
+            <tr>
+              <td>
+                <table
+                  width=3D"552"
+                  cellpadding=3D"0"
+                  cellspacing=3D"0"
+                  border=3D"0"
+                  align=3D"center"
+                >
+                  <tr>
+                    <td valign=3D"top" align=3D"center" width=3D"78">
+                      <img style=3D"margin: 0px 0px 0px 0px; display: block=
+" src=3D"https://almacenbcp01.blob.core.windows.net/bcp/NOTIFICACIONES-TD-T=
+C/IdTemplate/ccm1_ttib_003_002/sello-compromiso.png" alt=3D"" width=3D"78"/=
+>
+                    </td>
+                    <td valign=3D"center" align=3D"center" width=3D"24">=C2=
+=A0</td>
+                    <td
+                      width=3D"450"
+                      valign=3D"top"
+                      style=3D"
+                        font-family: Arial, Tahoma, Helvetica;
+                        font-size: 9px;
+                        line-height: 16px;
+                        color: #002a8d;
+                        text-align: justify;
+                      "
+                    >
+                      <p
+                        style=3D"
+                          font-family: Arial, Tahoma, Helvetica;
+                          font-size: 9px;
+                          line-height: 16px;
+                          text-align: justify;
+                          margin: 0px 0px 0px 0px;
+                        "
+                      >
+                        <b>Juntos somos m=C3=A1s seguros</b><br />El BCP nu=
+nca te
+                        solicitar=C3=A1 datos confidenciales por correo, ta=
+les como
+                        tu clave secreta de cajero de 4 d=C3=ADgitos, clave=
+ de
+                        internet de 6 d=C3=ADgitos, n=C3=BAmero de tu tarje=
+ta de d=C3=A9bito o
+                        cr=C3=A9dito, fecha de vencimiento, c=C3=B3digo CVV=
+, c=C3=B3digo de
+                        validaci=C3=B3n OTP o clave Token, para resolver su=
+puestos
+                        problemas con tus cuentas o para participar en sort=
+eos o
+                        promociones.
+                      </p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td height=3D"16px" style=3D"border-spacing: 0px">=C2=A0</td>
+            </tr>
+            <tr>
+              <td
+                width=3D"552"
+                valign=3D"top"
+                style=3D"
+                  font-family: Arial, Tahoma, Helvetica;
+                  font-size: 9px;
+                  line-height: 16px;
+                  color: #002a8d;
+                  text-align: justify;
+                "
+              >=20
+      <p style=3D"font-family: Arial, Tahoma, Helvetica; font-size: 9px; li=
+ne-height: 16px; text-align: justify; margin: 0px 0px 0px 0px;">Nuestros co=
+rreos personalizados con bot=C3=B3n o link, =C3=BAnicamente te dirigir=C3=
+=A1n a www<span>.</span>viabcp<span>.</span>com o sus p=C3=A1ginas internas=
+, es decir, que contengan .viabcp<span>.</span>com en la direcci=C3=B3n web=
+. En caso tengas dudas sobre alguna comunicaci=C3=B3n del BCP puedes comuni=
+carte con nosotros a trav=C3=A9s de nuestras redes sociales, al grupo de Fa=
+cebook Alerta Fraude o llamando al (01) 311<span>-</span>9898.</p>
+      <p style=3D"font-family: Arial, Tahoma, Helvetica; font-size: 9px; li=
+ne-height: 16px; text-align: justify; margin: 0px 0px 0px 0px;">Nuestros e-=
+mails no incluir=C3=A1n archivos adjuntos (a excepci=C3=B3n del env=C3=ADo =
+de los estados de cuenta u otros documentos solicitados y/o coordinados pre=
+viamente con nosotros).</p>
+      <p style=3D" font-family: Arial, Tahoma, Helvetica; font-size: 9px; l=
+ine-height: 16px; text-align: justify; margin: 0px 0px 0px 0px;">Para conoc=
+er m=C3=A1s sobre las principales modalidades de fraude, aprender a reconoc=
+erlas y c=C3=B3mo protegerte, ingresa a https<span>:</span>//www<span>.</sp=
+an>viabcp<span>.</span>com/seguridad y mantente atento a las publicaciones =
+peri=C3=B3dicas que realizamos en nuestras redes sociales.</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+      <tr>
+        <td height=3D"24px" style=3D"border-spacing: 0px">=C2=A0</td>
+      </tr>
+      <tr>
+        <td>
+          <table
+            align=3D"center"
+            width=3D"552"
+            cellpadding=3D"0"
+            cellspacing=3D"0"
+            border=3D"0"
+          >
+            <tr>
+              <td>
+                <table
+                  width=3D"552"
+                  cellpadding=3D"0"
+                  cellspacing=3D"0"
+                  border=3D"0"
+                  align=3D"center"
+                >
+                  <tr>
+                    <td
+                      width=3D"470"
+                      valign=3D"top"
+                      style=3D"
+                        font-family: Arial, Tahoma, Helvetica;
+                        font-size: 9px;
+                        line-height: 16px;
+                        color: #1c2e46;
+                        text-align: justify;
+                      "
+                    >
+                      <p
+                        style=3D"
+                          font-family: Arial, Tahoma, Helvetica;
+                          font-size: 9px;
+                          line-height: 16px;
+                          text-align: justify;
+                          margin: 0px 0px 0px 0px;
+                        "
+                      >
+                        Si deseas desafiliarte del Servicio de Notificacion=
+es BCP, puedes realizarlo respondiendo al correo <b><a href=3D"" style=3D"t=
+ext-decoration:none; white-space:nowrap; color:#1c2e46 !important; cursor:t=
+ext !important;">notificacionescrm@bcp.com.pe</a></b> con el asunto <b>=E2=
+=80=9CREMOVER=E2=80=9D</b>. Tu solicitud ser=C3=A1 atendida en un plazo de =
+72 horas. Ten en cuenta que al elegir esta opci=C3=B3n dejar=C3=A1s de reci=
+bir informaci=C3=B3n importante sobre el control y seguridad de tus Tarjeta=
+s BCP. En caso desees volver a recibir estas notificaciones deber=C3=A1s es=
+cribir al mismo buz=C3=B3n <b><a href=3D"" style=3D"text-decoration:none; w=
+hite-space:nowrap; color:#1c2e46 !important; cursor:text !important;">notif=
+icacionescrm@bcp.com.pe</a></b> con el asunto <b>=E2=80=9CRECIBIR=E2=80=9D<=
+/b>. Si este correo omite vocales, tildes, letras =E2=80=9C=C3=B1=E2=80=9D =
+o =C3=A9stas son cambiadas por otros caracteres, no se debe a errores ortog=
+r=C3=A1ficos del Banco de Cr=C3=A9dito BCP. El sistema de correo electr=C3=
+=B3nico del BCP est=C3=A1 destinado =C3=BAnicamente para fines de negocio, =
+cualquier otro uso contraviene las pol=C3=ADticas del Banco. Toda la inform=
+aci=C3=B3n del negocio contenida en este mensaje es confidencial y de uso e=
+xclusivo del BCP. Su divulgaci=C3=B3n, copia y/o adulteraci=C3=B3n est=C3=
+=A1n prohibidas y solo debe ser conocida por la persona a quien se dirige e=
+ste mensaje. Esta informaci=C3=B3n se env=C3=ADa de acuerdo a la legislaci=
+=C3=B3n correo electr=C3=B3nico comercial no solicitado - SPAM seg=C3=BAn L=
+eyes 28493 y 29246. Banco de Cr=C3=A9dito del Per=C3=BA S.A. - RUC: 2010004=
+7218.
+                      </p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+      <!-- fin.legal ::::::::::::::::::::::-->
+      <tr>
+        <td height=3D"32px" style=3D"border-spacing: 0px">=C2=A0</td>
+      </tr>
+      <!-- ::::::::::::::::::::::::::::::::::-->
+      <!-- fin.BODY :::::::::::::::::::::::::-->
+      <!-- ::::::::::::::::::::::::::::::::::-->
+    </table>
+  <img src=3D"https://example.com/pixel.gif" alt=3D"" width=3D"1" height=3D"1" border=3D"0" style=
+=3D"height:1px !important;width:1px !important;border-width:0 !important;ma=
+rgin-top:0 !important;margin-bottom:0 !important;margin-right:0 !important;=
+margin-left:0 !important;padding-top:0 !important;padding-bottom:0 !importa=
+nt;padding-right:0 !important;padding-left:0 !important;"/></body>
+</html>

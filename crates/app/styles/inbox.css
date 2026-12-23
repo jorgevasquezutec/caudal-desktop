@@ -1,0 +1,61 @@
+/* Bandeja de Conexiones: filas de propuestas y documentos, y zona para soltar. */
+.inbox__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.inbox__row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--spacing-lg);
+  padding: var(--spacing-md) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.inbox__row:last-child {
+  border-bottom: none;
+}
+
+.inbox__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.inbox__title {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-body-strong);
+  color: var(--color-primary-ink);
+  overflow-wrap: anywhere;
+}
+
+.inbox__amount {
+  flex: none;
+  font-weight: var(--font-weight-body-strong);
+  color: var(--color-primary-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.inbox__drop {
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-lg);
+}
+
+.inbox__drop-over {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 6%, var(--color-surface));
+}
+
+.inbox__text {
+  margin: 0;
+  font-family: var(--font-family);
+  font-size: var(--font-size-body);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

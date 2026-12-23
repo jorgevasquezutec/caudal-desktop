@@ -1,0 +1,108 @@
+.month-summary__panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.month-summary__currency-tag {
+  align-self: flex-start;
+  margin: var(--spacing-lg) var(--spacing-xl) 0;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-secondary-ink);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+}
+
+.month-summary__figures {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr);
+  margin: 0;
+  padding: var(--spacing-lg) var(--spacing-xl);
+  gap: var(--spacing-xl);
+  align-items: end;
+}
+
+.month-summary__figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.month-summary__result {
+  padding-left: var(--spacing-xl);
+  border-left: 1px solid var(--color-border);
+}
+
+.month-summary__label {
+  font-size: var(--font-size-caption);
+  color: var(--color-secondary-ink);
+}
+
+.month-summary__amount {
+  margin: 0;
+  font-size: var(--font-size-subtitle);
+  font-weight: var(--font-weight-subtitle);
+  color: var(--color-primary-ink);
+  white-space: nowrap;
+}
+
+.month-summary__balance {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-title);
+  letter-spacing: -0.01em;
+}
+
+.month-summary__income {
+  color: var(--color-success-text);
+}
+
+.month-summary__negative {
+  color: var(--color-critical-text);
+}
+
+.month-summary__note {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  color: var(--color-muted-ink);
+}
+
+.month-summary__secondary .month-summary__figures {
+  padding-top: var(--spacing-md);
+  padding-bottom: var(--spacing-md);
+}
+
+.month-summary__secondary .month-summary__amount {
+  font-size: var(--font-size-body);
+}
+
+.month-summary__secondary .month-summary__balance {
+  font-size: var(--font-size-subtitle);
+}
+
+@media (max-width: 640px) {
+  .month-summary__figures {
+    grid-template-columns: 1fr 1fr;
+    padding: var(--spacing-md) var(--spacing-lg);
+    gap: var(--spacing-md) var(--spacing-lg);
+  }
+
+  
+  .month-summary__result {
+    grid-column: 1 / -1;
+    padding-left: 0;
+    padding-top: var(--spacing-md);
+    border-left: none;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .month-summary__currency-tag {
+    margin: var(--spacing-md) var(--spacing-lg) 0;
+  }
+}

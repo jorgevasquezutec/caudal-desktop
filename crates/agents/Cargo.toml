@@ -1,0 +1,32 @@
+[package]
+name = "caudal-agents"
+description = "Encuentra y ejecuta el agente que cada persona ya tiene instalado"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dirs = "6"
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
+# Se ejecuta a sí misma en el papel de agente.
+[[test]]
+name = "windows"
+harness = false
+
+[dev-dependencies]
+tempfile = "3"

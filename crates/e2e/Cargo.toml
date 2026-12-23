@@ -1,0 +1,16 @@
+[package]
+name = "caudal-e2e"
+description = "Pruebas de punta a punta: abren la app real y la manejan"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+caudal-core = { path = "../core" }
+serde_json.workspace = true
+tempfile = "3"
+chrono = { version = "0.4", default-features = false }
+url = "2"
+base64 = "0.23"

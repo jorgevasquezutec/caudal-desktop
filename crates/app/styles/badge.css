@@ -1,0 +1,10 @@
+.badge__badge {
+  display: inline-flex;
+  align-self: flex-start;
+  border: 1px solid;
+  border-radius: var(--radius-sm);
+  padding: 2px var(--spacing-sm);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-button);
+  white-space: nowrap;
+}

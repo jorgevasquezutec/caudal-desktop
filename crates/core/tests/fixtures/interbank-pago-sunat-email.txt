@@ -1,0 +1,15 @@
+<html><body>
+<table><tr><td><h1><span>Constancia de Pago</span></h1></td></tr>
+<tr><td><span><br/><span><span>Fecha: 29 may 2026</span>
+&nbsp;
+<span>Hora: 09:29</span></span></span></td></tr></table>
+<table>
+<tr><td><span>C&oacute;digo de operaci&oacute;n : </span></td><td><span>00000001</span></td></tr>
+<tr><td><span>Cuenta de cargo: </span></td><td><span>Cuenta Sueldo Soles</span><br/><span>100-0000000000</span></td></tr>
+<tr><td><span>Empresa: </span></td><td><span>Sunat - Pagos NPS</span></td></tr>
+<tr><td><span>Tipo: </span></td><td><span>BOLETA PAGO NPS: FORM - 1663</span></td></tr>
+<tr><td><span>Nombre: </span></td><td><span>APELLIDO PRUEBA NOMBRE PRUEBA</span></td></tr>
+<tr><td><span>N&uacute;mero de Pago: </span></td><td><span>0000000000001</span></td></tr>
+<tr><td><span>N&uacute;mero de Orden: </span></td><td><span>100000001</span></td></tr>
+<tr><td><span>Moneda y monto: </span></td><td><span>S/ 548.00</span></td></tr>
+</table></body></html>

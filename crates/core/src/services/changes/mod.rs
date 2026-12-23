@@ -1,0 +1,188 @@
+//! Cambios pedidos desde el chat.
+//!
+//! El agente nunca toca las cuentas: deja aquí lo que se le pidió, ya ensayado.
+//! La persona ve en una tarjeta exactamente qué va a pasar, confirma, y solo
+//! entonces la app lo aplica. Todo lo aplicado se puede deshacer.
+
+mod ops;
+mod record;
+
+pub use ops::*;
+
+use crate::db::new_id;
+use crate::error::{Error, Result};
+use crate::models::{json_column, text_enum};
+use crate::Db;
+use record::{Recorder, RowChange};
+use rusqlite::{params, Row};
+use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+
+/// Una respuesta no puede dejar más que esto por confirmar.
+const MAX_PENDING: usize = 100;
+/// Pasado este tiempo ya no se guarda cómo deshacerlo.
+const KEEP_DAYS: i64 = 90;
+
+text_enum!(ChangeStatus { Pending = "pending", Done = "done", Canceled = "canceled", Undone = "undone" });
+
+/// Qué hace un cambio, en palabras. Sale de ensayarlo, no de lo que diga el agente.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Effect {
+    pub title: String,
+    pub lines: Vec<String>,
+    /// Algo que conviene mirar antes de confirmar.
+    pub warning: Option<String>,
+    /// Borra, o toca muchas cosas a la vez: siempre se pregunta.
+    pub careful: bool,
+}
+
+impl Effect {
+    fn new(title: impl Into<String>, lines: Vec<String>) -> Self {
+        Self { title: title.into(), lines, warning: None, careful: false }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub id: String,
+    pub change: Change,
+    pub effect: Effect,
+    pub status: ChangeStatus,
+}
+
+fn from_row(r: &Row<'_>) -> rusqlite::Result<Entry> {
+    Ok(Entry {
+        id: r.get("id")?,
+        change: json_column(r, "change")?,
+        effect: json_column(r, "effect")?,
+        status: r.get("status")?,
+    })
+}
+
+/// Los cambios de una respuesta, en el orden en que se pidieron.
+pub fn of_turn(db: &Db, turn: &str) -> Result<Vec<Entry>> {
+    let mut st = db.conn.prepare_cached("select * from chat_changes where turn = ?1 order by rowid")?;
+    let rows = st.query_map([turn], from_row)?.collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
+fn pending(db: &Db, turn: &str) -> Result<Vec<Entry>> {
+    let mut all = of_turn(db, turn)?;
+    all.retain(|e| e.status == ChangeStatus::Pending);
+    Ok(all)
+}
+
+/// Lo hace de verdad y lo revierte: así se sabe si se puede y qué cambiaría.
+fn rehearse(db: &Db, before: &[Entry], change: &Change) -> Result<Effect> {
+    let effect = RefCell::new(None);
+    let result: Result<()> = db.tx(|| {
+        // Puede apoyarse en algo que se pidió antes en la misma respuesta.
+        for e in before {
+            e.change.apply(db)?;
+        }
+        *effect.borrow_mut() = Some(change.apply(db)?);
+        Err(Error::invalid("ensayo"))
+    });
+    effect.into_inner().ok_or_else(|| result.expect_err("sin efecto, hubo un error"))
+}
+
+/// Deja un cambio por confirmar. Si no se puede hacer, dice por qué.
+pub fn propose(db: &Db, turn: &str, mut change: Change) -> Result<Entry> {
+    change.pin_dates(db);
+    let before = pending(db, turn)?;
+    if before.len() >= MAX_PENDING {
+        return Err(Error::invalid(format!("Ya hay {MAX_PENDING} cambios por confirmar: confírmalos primero")));
+    }
+    if before.iter().any(|e| e.change == change) {
+        return Err(Error::invalid("Ese mismo cambio ya está por confirmar"));
+    }
+    let effect = rehearse(db, &before, &change)?;
+    let id = new_id();
+    db.conn.execute(
+        "insert into chat_changes (id, turn, change, effect, created_at) values (?1, ?2, ?3, ?4, ?5)",
+        params![id, turn, serde_json::to_string(&change)?, serde_json::to_string(&effect)?, db.now_iso()],
+    )?;
+    Ok(Entry { id, change, effect, status: ChangeStatus::Pending })
+}
+
+/// Hace todo lo pendiente de una respuesta, o nada.
+pub fn confirm(db: &Db, turn: &str) -> Result<usize> {
+    db.tx(|| {
+        let list = pending(db, turn)?;
+        let recorder = Recorder::start(db)?;
+        for e in &list {
+            let effect = e.change.apply(db)?;
+            db.conn.execute(
+                "update chat_changes set status = 'done', effect = ?1, undo = ?2, decided_at = ?3 where id = ?4",
+                params![
+                    serde_json::to_string(&effect)?,
+                    serde_json::to_string(&recorder.take()?)?,
+                    db.now_iso(),
+                    e.id
+                ],
+            )?;
+        }
+        recorder.finish()?;
+        Ok(list.len())
+    })
+}
+
+/// Descarta uno, o todos los pendientes de una respuesta.
+pub fn cancel(db: &Db, turn: &str, only: Option<&str>) -> Result<usize> {
+    Ok(db.conn.execute(
+        "update chat_changes set status = 'canceled', decided_at = ?1
+          where turn = ?2 and status = 'pending' and (?3 is null or id = ?3)",
+        params![db.now_iso(), turn, only],
+    )?)
+}
+
+/// Deja todo como estaba antes de confirmar esa respuesta.
+pub fn undo(db: &Db, turn: &str) -> Result<usize> {
+    db.tx(|| {
+        let mut st = db.conn.prepare(
+            "select id, undo from chat_changes where turn = ?1 and status = 'done' and undo is not null
+              order by rowid desc",
+        )?;
+        let rows = st
+            .query_map([turn], |r| Ok((r.get::<_, String>(0)?, json_column::<Vec<RowChange>>(r, "undo")?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if rows.is_empty() {
+            return Err(Error::invalid("Eso ya no se puede deshacer"));
+        }
+        for (id, changes) in &rows {
+            record::revert(db, changes)?;
+            db.conn.execute(
+                "update chat_changes set status = 'undone', undo = null, decided_at = ?1 where id = ?2",
+                [&db.now_iso(), id],
+            )?;
+        }
+        Ok(rows.len())
+    })
+}
+
+/// Al abrir la app: lo que quedó sin confirmar en otra sesión ya no vale, y lo
+/// antiguo no se guarda para siempre.
+pub fn tidy(db: &Db) -> Result<()> {
+    db.tx(|| {
+        db.conn.execute(
+            "update chat_changes set status = 'canceled', decided_at = ?1 where status = 'pending'",
+            [db.now_iso()],
+        )?;
+        let limit = crate::dates::to_iso(db.now() - chrono::Duration::days(KEEP_DAYS));
+        db.conn.execute("delete from chat_changes where created_at < ?1", [limit])?;
+        Ok(())
+    })
+}
+
+/// Las últimas respuestas que cambiaron algo, de la más nueva a la más antigua.
+pub fn recent(db: &Db, limit: usize) -> Result<Vec<String>> {
+    let mut st = db.conn.prepare_cached(
+        "select turn from chat_changes where status in ('done', 'undone')
+          group by turn order by max(decided_at) desc, max(rowid) desc limit ?1",
+    )?;
+    let turns = st.query_map([limit as i64], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    Ok(turns)
+}
+
+#[cfg(test)]
+mod tests;

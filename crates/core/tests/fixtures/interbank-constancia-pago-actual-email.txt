@@ -1,0 +1,10 @@
+<html><body><table>
+<tr><td><p>Hola ANA,</p></td></tr>
+<tr><td><p>A continuación te enviamos el detalle de tu operación</p></td></tr>
+<tr><td><p>Constancia de Pago</p></td></tr>
+<tr><td><p>01 Feb 2026 08:56 AM</p></td></tr>
+<tr><td><p>Código de operación:</p></td><td><p>000000001</p></td></tr>
+<tr><td><p>Medio de pago:</p></td><td><p>Débito Clásica400000******0002</p></td></tr>
+<tr><td><p>Comercio:</p></td><td><p>IGLESIA TEST E</p></td></tr>
+<tr><td><p>Moneda y monto:</p></td><td><p>S/ 170.00</p></td></tr>
+</table></body></html>

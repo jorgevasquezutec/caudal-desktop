@@ -1,0 +1,103 @@
+   <!-- inicio.tabla_montos ::::::::::::::::::::::-->
+   <tr>
+    <td>
+     <p style=3D"font-family: Arial, Tahoma, Helvetica; font-size:16px; lin=
+e-height:24px; text-align:left; margin:0px 24px 0px 24px; color: #002A8D"><=
+b>Monto</b></p>
+    </td>
+   </tr>
+   <tr><td height=3D"16px">=C2=A0</td></tr>
+   <tr>
+    <td>=20
+     <table width=3D"552" cellpadding=3D"0" cellspacing=3D"0" border=3D"0" =
+align=3D"center">
+      <tr>
+       <td style=3D"width:276px; -webkit-text-size-adjust:none; font-family=
+: Arial, Tahoma, Helvetica; font-size:14px; line-height:24px; padding: 24px=
+ 0px 24px 0px; color:#202E44; text-align:left; border-bottom: 1px solid #EA=
+EFF5" bgcolor=3D"#ffffff" valign=3D"top" >Total del consumo</td>
+       <td style=3D"-webkit-text-size-adjust:none; font-family: Arial, Taho=
+ma, Helvetica;  font-size:14px; line-height:24px; padding: 24px 0px 24px 0p=
+x; color:#202E44; text-align:right; border-bottom: 1px solid #EAEFF5" bgcol=
+or=3D"#ffffff" valign=3D"top"><b>S/ 8.70</b></td>
+      </tr>
+     </table>
+    </td>
+   </tr>
+   <!-- fin.tabla_montos ::::::::::::::::::::::-->
+   <tr><td height=3D"40px">=C2=A0</td></tr>
+   <!-- inicio.tabla_datos ::::::::::::::::::::::-->=20
+   <tr>
+    <td>
+     <p style=3D"font-family: Arial, Tahoma, Helvetica; font-size:16px; lin=
+e-height:24px; text-align:left; margin:0px 24px 0px 24px; color: #002A8D"><=
+b>Datos de la operaci=C3=B3n</b></p>
+    </td>
+   </tr>
+   <tr><td height=3D"16px">=C2=A0</td></tr>
+   <tr>
+    <td>
+     <table width=3D"552" cellpadding=3D"0" cellspacing=3D"0" border=3D"0" =
+align=3D"center">
+      <tr>
+       <td style=3D"width:276px; -webkit-text-size-adjust:none; font-family=
+: Arial, Tahoma, Helvetica; font-size:14px; line-height:24px; padding: 24px=
+ 0px 24px 0px; color:#202E44; text-align:left; border-bottom: 1px solid #EA=
+EFF5" bgcolor=3D"#FFFFFF" valign=3D"top">Operaci=C3=B3n realizada</td>
+       <td style=3D"-webkit-text-size-adjust:none; font-family: Arial, Taho=
+ma, Helvetica; font-size:14px; line-height:24px; padding: 24px 0px 24px 0px=
+; color:#202E44; text-align:right; border-bottom: 1px solid #EAEFF5" bgcolo=
+r=3D"#FFFFFF" valign=3D"top"><b>Consumo Tarjeta de D=C3=A9bito</b></td>
+      </tr>
+      <tr>
+       <td style=3D"width:276px; -webkit-text-size-adjust:none; font-family=
+: Arial, Tahoma, Helvetica; font-size:14px; line-height:24px; padding: 24px=
+ 0px 24px 0px; color:#202E44; text-align:left; border-bottom: 1px solid #EA=
+EFF5" bgcolor=3D"#ffffff" valign=3D"top">Fecha y hora</td>
+       <td style=3D"-webkit-text-size-adjust:none; font-family: Arial, Taho=
+ma, Helvetica; font-size:14px; line-height:24px; padding: 24px 0px 24px 0px=
+; color:#202E44; text-align:right; border-bottom: 1px solid #EAEFF5" bgcolo=
+r=3D"#ffffff" valign=3D"top"><b><a href=3D"" style=3D"text-decoration:none;=
+ white-space:nowrap; color:#202E44 !important; cursor:text !important;">13 =
+de julio de 2026 - 11:41 PM</a></b></td>
+      </tr>
+      <tr>
+       <td style=3D"width:276px; -webkit-text-size-adjust:none; font-family=
+: Arial, Tahoma, Helvetica; font-size:14px; line-height:24px; padding: 24px=
+ 0px 24px 0px; color:#202E44; text-align:left; border-bottom: 1px solid #EA=
+EFF5" bgcolor=3D"#ffffff" valign=3D"top">N=C3=BAmero de Tarjeta de D=C3=A9b=
+ito</td>
+       <td style=3D"-webkit-text-size-adjust:none; font-family: Arial, Taho=
+ma, Helvetica; font-size:14px; line-height:24px; padding: 24px 0px 24px 0px=
+; color:#202E44; text-align:right; border-bottom: 1px solid #EAEFF5" bgcolo=
+r=3D"#ffffff" valign=3D"top"><b>************0000</b></td>
+      </tr>
+      <tr>
+       <td style=3D"width:276px; -webkit-text-size-adjust:none; font-family=
+: Arial, Tahoma, Helvetica; font-size:14px; line-height:24px; padding: 24px=
+ 0px 24px 0px; color:#202E44; text-align:left; border-bottom: 1px solid #EA=
+EFF5" bgcolor=3D"#ffffff" valign=3D"top">Empresa</td>
+       <td style=3D"-webkit-text-size-adjust:none; font-family: Arial, Taho=
+ma, Helvetica; font-size:14px; line-height:24px; padding: 24px 0px 24px 0px=
+; color:#202E44; text-align:right; border-bottom: 1px solid #EAEFF5" bgcolo=
+r=3D"#ffffff" valign=3D"top"><b>PLIN-Ana Torres</b></td>
+      </tr>
+      <tr>
+       <td style=3D"width:276px; -webkit-text-size-adjust:none; font-family=
+: Arial, Tahoma, Helvetica; font-size:14px; line-height:24px; padding: 24px=
+ 0px 24px 0px; color:#202E44; text-align:left; border-bottom: 1px solid #EA=
+EFF5" bgcolor=3D"#ffffff" valign=3D"top">N=C3=BAmero de operaci=C3=B3n</td>
+       <td style=3D"-webkit-text-size-adjust:none; font-family: Arial, Taho=
+ma, Helvetica; font-size:14px; line-height:24px; padding: 24px 0px 24px 0px=
+; color:#202E44; text-align:right; border-bottom: 1px solid #EAEFF5" bgcolo=
+r=3D"#ffffff" valign=3D"top"><b><a href=3D"" style=3D"text-decoration:none;=
+ white-space:nowrap; color:#202E44 !important; cursor:text !important;">000000</a></b></td>
+      </tr>
+     </table>
+    </td>
+   </tr>
+   <tr><td><img src=3D"https://almacenbcp01.blob.core.windows.net/bcp/NOTIF=
+ICACIONES-TD-TC/IdTemplate/ccm1_pos_001_001/banner-preferencias-estatico-vf=
+.png" alt=3D"" width=3D"552" style=3D"padding:24px 24px 0 24px; margin:0px;=
+ vertical-align:top;"/></td></tr>
+   <!-- fin.tabla_datos ::::::::::::::::::::::-->=20

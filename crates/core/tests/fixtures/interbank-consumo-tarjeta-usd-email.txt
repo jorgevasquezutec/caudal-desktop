@@ -1,0 +1,10 @@
+<html><body><table>
+<tr><td><p>Ana, realizaste un consumo con tu Tarjeta Interbank Visa Débito Clásica</p></td></tr>
+<tr><td><p>Conoce el detalle:</p></td></tr>
+<tr><td><p>Tarjeta: ****0002</p></td></tr>
+<tr><td><p>Comercio:</p><p>IO*ANA TORRES CONDOR</p></td></tr>
+<tr><td><p>Monto:</p><p>$ 135.00</p></td></tr>
+<tr><td><p>Fecha:</p><p>30/06/2026</p></td></tr>
+<tr><td><p>Hora:</p><p>06:45 PM</p></td></tr>
+<tr><td><p>Si no reconoces esta operación llámanos al 01-0000000</p></td></tr>
+</table></body></html>

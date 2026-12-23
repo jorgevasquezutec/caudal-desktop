@@ -1,0 +1,11 @@
+<html><body><table>
+<tr><td><p>Hola Ana,</p></td></tr>
+<tr><td><p>Te realizaron un depósito de S/ 120.00.</p></td></tr>
+<tr><td><p>Monto</p></td></tr>
+<tr><td><p>Total abonado</p></td><td><p>S/ 120.00</p></td></tr>
+<tr><td><p>Datos de la operación</p></td></tr>
+<tr><td><p>Operación realizada</p></td><td><p>Depósito en cuenta</p></td></tr>
+<tr><td><p>Fecha y hora</p></td><td><p>18 de noviembre de 2024 - 06:59 PM</p></td></tr>
+<tr><td><p>Código de cajero</p></td><td><p>C000001</p></td></tr>
+<tr><td><p>Número de operación</p></td><td><p>0001</p></td></tr>
+</table></body></html>

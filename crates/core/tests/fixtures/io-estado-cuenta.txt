@@ -1,0 +1,32 @@
+
+sobre tu Tarjeta de Crédito iO del 26/05/2026 hasta el 25/06/2026
+
+Ciclo de facturación:
+26/05/2026 al 25/06/2026
+
+                                       Abonos
+
+FECHA      DESCRIPCIÓN                                   SOLES      DÓLARES
+
+29-MAY     PAGO DE TARJETA iO                            500.00
+
+
+SUBTOTAL                                                 500.00
+
+                      Consumos directos (Sin cuotas)
+
+FECHA      DESCRIPCIÓN                                   SOLES      DÓLARES
+
+27-MAY     TIENDA DE PRUEBA                                50.00
+
+
+05-JUN     OTRA TIENDA                                                 20.00
+
+
+SUBTOTAL                                                    50.00       20.00
+
+                                Consumos en cuotas
+
+FECHA      DESCRIPCIÓN               #CUOTAS   SOLES   DÓLARES
+
+SUBTOTAL                                                     0.00        0.00

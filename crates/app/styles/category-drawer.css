@@ -1,0 +1,12 @@
+.category-drawer__error {
+  font-size: var(--font-size-body);
+  color: var(--color-critical-text);
+  margin: 0;
+}
+
+.category-drawer__hint {
+  margin-top: var(--spacing-xs);
+  font-size: var(--font-size-caption);
+  color: var(--color-muted-ink);
+  line-height: 1.4;
+}

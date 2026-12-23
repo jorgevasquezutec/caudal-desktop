@@ -1,0 +1,49 @@
+Ofrendas Voluntárias/Pacto 19 20.00
+20.00 Total S/
+Iglesia: 100 - Iglesia de Prueba
+Nombre de Prueba Apellido
+Cód. Legal: abc
+Tu Iglesia,
+junto a ti.
+Recibo
+Fecha Diezmo Ofrenda Total
+10/2026 100.00 40.00 140.00
+09/2026 300.00 40.00 340.00
+08/2026 200.00 20.00 220.00
+07/2026 0.00 0.00 0.00
+Total 600.00 100.00 700.00
+Historial
+Diezmo:
+Ofrenda-Pacto:
+Fecha
+Firma
+Hoja Confidencial
+Código 000000
+S/
+/ /
+Código 000000
+Total
+111111111 AAA-BBB
+Calle de Prueba 100
+Distrito de Prueba
+0000000
+https://www.example.org/prueba
+S/
+S/
+S/
+S/
+S/
+Verifique este recibo
+escaneando el código QR o
+visitando
+Https://example.org/vr Código
+de verificación
++ Proyectos loca
++ Otros:
++ Otros:
+Nombre de Prueba Apellido
+Asociación de Prueba
+Digitado por: Persona de Prueba
+Recibo: APC100 - 1234
+Fecha: 10/10/2026
+Iglesia: 100 - Iglesia de Prueba

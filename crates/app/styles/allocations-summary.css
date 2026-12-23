@@ -1,0 +1,134 @@
+.allocations-summary__block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-lg) var(--spacing-xl);
+  border-top: 1px solid var(--color-border);
+  font-variant-numeric: tabular-nums;
+}
+
+.allocations-summary__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+}
+
+.allocations-summary__title {
+  margin: 0;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-subtitle);
+  color: var(--color-primary-ink);
+}
+
+.allocations-summary__link {
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--color-accent);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-button);
+}
+
+.allocations-summary__link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.allocations-summary__link:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm, 6px);
+}
+
+.allocations-summary__rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.allocations-summary__row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.2fr) minmax(80px, 1fr) 15.5em 10em;
+  align-items: center;
+  gap: var(--spacing-lg);
+  padding: var(--spacing-sm) 0;
+}
+
+.allocations-summary__row + .allocations-summary__row {
+  border-top: 1px solid var(--color-border);
+}
+
+.allocations-summary__name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.allocations-summary__name-text {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-body-strong, 600);
+  color: var(--color-primary-ink);
+}
+
+.allocations-summary__year-note {
+  font-size: var(--font-size-caption);
+  color: var(--color-muted-ink);
+}
+
+/* El nombre ya está en la fila; la barra lo repite solo para lectores de pantalla. */
+.allocations-summary__bar .progress-bar__label {
+  display: none;
+}
+
+.allocations-summary__amounts {
+  justify-self: end;
+  font-size: var(--font-size-body);
+  color: var(--color-secondary-ink);
+  white-space: nowrap;
+}
+
+.allocations-summary__of {
+  color: var(--color-muted-ink);
+}
+
+.allocations-summary__status {
+  justify-self: end;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-body-strong, 600);
+  white-space: nowrap;
+}
+
+.allocations-summary__owed {
+  color: var(--color-accent);
+}
+
+.allocations-summary__done {
+  color: var(--color-success-text);
+}
+
+.allocations-summary__idle {
+  color: var(--color-muted-ink);
+  font-weight: var(--font-weight-body);
+}
+
+/* Con la ventana angosta, el nombre y el estado arriba, y debajo la barra y los montos. */
+@media (max-width: 1100px) {
+  .allocations-summary__row {
+    grid-template-columns: 1fr auto;
+    gap: var(--spacing-xs) var(--spacing-lg);
+  }
+
+  .allocations-summary__bar,
+  .allocations-summary__amounts {
+    grid-row: 2;
+  }
+
+  .allocations-summary__status {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}

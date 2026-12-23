@@ -1,0 +1,12 @@
+<html><body><table>
+<tr><td><p>Hola ANA,</p></td></tr>
+<tr><td><p>A continuación te enviamos el detalle de tu operación</p></td></tr>
+<tr><td><p>Constancia de Pago Plin</p></td></tr>
+<tr><td><p>28 Nov 2026 09:27 AM</p></td></tr>
+<tr><td><p>Código de operación:</p></td><td><p>00000001</p></td></tr>
+<tr><td><p>Tarjeta cargo:</p></td><td><p>Tarjeta platinum 400000******0001</p></td></tr>
+<tr><td><p>Detalle de pago:</p></td><td><p>Pago único</p></td></tr>
+<tr><td><p>Destinatario:</p></td><td><p>ROSA PAUCAR</p></td></tr>
+<tr><td><p>Destino:</p></td><td><p>YAPE</p></td></tr>
+<tr><td><p>Moneda y monto:</p></td><td><p>S/ 15</p></td></tr>
+</table></body></html>

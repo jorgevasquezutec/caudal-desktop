@@ -1,0 +1,258 @@
+//! Subir archivos: se eligen o se sueltan encima.
+
+use crate::jobs::{self, files::{self, Added, FileResult, Outcome}};
+use crate::ui::files::pick;
+use crate::ui::kit::{cx, Button, Card, TextField, Variant};
+use crate::ui::state::{use_app, Route};
+use crate::ui::work::use_work;
+use caudal_core::dates::{short_date, Period};
+use caudal_core::models::ExclusionReason;
+use caudal_core::money::{format_money, Cents, Currency};
+use caudal_core::services::statement_import::Summary;
+use dioxus::html::HasFileData;
+use dioxus::prelude::*;
+use std::path::PathBuf;
+
+#[component]
+pub fn Files() -> Element {
+    let app = use_app();
+    let work = use_work();
+    let mut results = use_signal(Vec::<FileResult>::new);
+    let mut busy = use_signal(|| false);
+    let mut adding = use_signal(|| false);
+    let mut added = use_signal(|| None::<Added>);
+    let mut over = use_signal(|| false);
+    let read = move |paths: Vec<PathBuf>| async move {
+        if paths.is_empty() || busy() || adding() {
+            return;
+        }
+        busy.set(true);
+        added.set(None);
+        let dir = app.data_dir();
+        match jobs::run(move |db| async move { Ok(files::read(&db, &dir, paths)) }).await {
+            Ok(list) => results.set(list),
+            Err(e) => app.error(e),
+        }
+        busy.set(false);
+        app.refresh();
+        work.interpret_if_asked();
+    };
+    let missing = use_memo(move || results.read().iter().any(|r| has_new(&r.outcome)));
+    let add = move || async move {
+        if adding() || busy() {
+            return;
+        }
+        adding.set(true);
+        let (rows, list): (Vec<_>, Vec<_>) = results
+            .read()
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| has_new(&r.outcome))
+            .filter_map(|(i, r)| match &r.outcome {
+                Ok(Outcome::Statement(found)) => Some((i, (r.path.clone(), found.0.clone()))),
+                _ => None,
+            })
+            .unzip();
+        let dir = app.data_dir();
+        match jobs::run(move |db| async move { Ok(files::import_statements(&db, &dir, list)) }).await {
+            Ok(done) => {
+                let mut sum = Added { total: 0, excluded: 0 };
+                for (i, one) in rows.into_iter().zip(done) {
+                    if let Ok(one) = &one {
+                        sum.total += one.total;
+                        sum.excluded += one.excluded;
+                    }
+                    if let Some(r) = results.write().get_mut(i) {
+                        r.name = title(r);
+                        r.outcome = one.map(|one| Outcome::Imported(one.total));
+                    }
+                }
+                added.set((sum.total > 0).then_some(sum));
+            }
+            Err(e) => app.error(e),
+        }
+        adding.set(false);
+        app.refresh();
+    };
+    rsx! {
+        Card { title: "Archivos",
+            div { class: "gmail__card",
+                div {
+                    class: cx(&[("gmail__card inbox__drop", true), ("inbox__drop-over", over())]),
+                    ondragover: move |e| {
+                        e.prevent_default();
+                        over.set(true);
+                    },
+                    ondragleave: move |_| over.set(false),
+                    ondrop: move |e| {
+                        e.prevent_default();
+                        over.set(false);
+                        read(e.files().iter().map(|f| f.path()).collect())
+                    },
+                    p { class: "gmail__lead", "Estados de cuenta en PDF, correos guardados (.eml), fotos de recibos, CSV o TXT. Puedes soltarlos aquí." }
+                    p { class: "gmail__lead", "Lo que pagas o recibes por Yape no llega por correo. Sube el PDF mensual de tu BCP Cuenta Digital o Interbank Ahorro Sueldo y Caudal agrega solo lo que falta: lo que ya anotaste o llegó por correo no se repite." }
+                    div { class: "gmail__actions",
+                        Button { variant: if missing() { Variant::Secondary } else { Variant::Primary }, loading: busy(), onclick: move |_| async move { read(pick("Estados de cuenta y recibos", &files::EXTENSIONS).await).await }, "Elegir archivos" }
+                        if missing() {
+                            Button { loading: adding(), onclick: move |_| add(), "Agregar a Caudal" }
+                        }
+                    }
+                }
+                ul { class: "gmail__statement-list", role: "status", aria_label: "Resultado de tus archivos",
+                    for r in results.read().iter().cloned() {
+                        li { key: "{r.path.display()}", class: "gmail__statement-item",
+                            span { class: "inbox__title", title: "{r.path.display()}",
+                                {title(&r)}
+                            }
+                            match r.outcome {
+                                Err(e) => rsx! { span { class: "gmail__summary-alert", "{e}" } },
+                                Ok(Outcome::Imported(1)) => rsx! { span { class: "gmail__summary-created", "Se agregó 1 movimiento" } },
+                                Ok(Outcome::Imported(n)) => rsx! { span { class: "gmail__summary-created", "Se agregaron {n} movimientos" } },
+                                Ok(Outcome::Repeated) => rsx! { span { class: "gmail__summary-notice", "Ya lo habías subido: no había nada nuevo" } },
+                                Ok(Outcome::Waiting) => rsx! { span { class: "gmail__summary-notice", "Quedó para tu agente, arriba" } },
+                                Ok(Outcome::Statement(found)) => rsx! { Statement { summary: found.1 } },
+                            }
+                        }
+                    }
+                }
+                if let Some(sum) = added() {
+                    p { class: "gmail__summary-notice", role: "status",
+                        {done_text(sum)}
+                        " Lo nuevo queda en "
+                        button { r#type: "button", class: "asistente__link", onclick: move |_| app.go(Route::Review), "Por revisar" }
+                        ", para que decidas si un ingreso es tuyo o un reembolso."
+                    }
+                }
+                Password {}
+            }
+        }
+    }
+}
+
+/// Un estado de ahorros con algo que Caudal todavía no tiene.
+fn has_new(outcome: &Result<Outcome, String>) -> bool {
+    matches!(outcome, Ok(Outcome::Statement(found)) if found.1.created + found.1.created_excluded > 0)
+}
+
+/// "Interbank · Enero 2026" dice más que el nombre que el banco le puso al archivo.
+fn title(r: &FileResult) -> String {
+    match &r.outcome {
+        Ok(Outcome::Statement(found)) => {
+            format!("{} · {}", found.1.bank.name(), Period::of_date(found.1.period_end).label())
+        }
+        _ => r.name.clone(),
+    }
+}
+
+fn done_text(sum: Added) -> String {
+    let counted = sum.total.saturating_sub(sum.excluded);
+    let movements = if counted == 1 { "1 movimiento agregado".to_owned() } else { format!("{counted} movimientos agregados") };
+    match sum.excluded {
+        0 => format!("Listo: {movements}."),
+        n => format!("Listo: {movements} y {n} fuera de los totales."),
+    }
+}
+
+/// Qué agregaría un estado de ahorros, antes de agregarlo.
+#[component]
+fn Statement(summary: Summary) -> Element {
+    let s = summary;
+    let new = s.created + s.created_excluded;
+    let money = |c: Cents| format_money(Currency::Pen, c);
+    rsx! {
+        span { class: "gmail__connection-meta",
+            "{s.bank.name()} {s.account} · del {short_date(s.period_start)} al {short_date(s.period_end)} · {s.lines} operaciones"
+        }
+        if new == 0 {
+            span { class: "gmail__summary-notice", "Todo lo de este estado ya está en Caudal." }
+        } else {
+            span { class: "gmail__summary-notice",
+                match s.existing {
+                    0 => String::new(),
+                    1 => "1 ya está en Caudal. ".to_owned(),
+                    n => format!("{n} ya están en Caudal. "),
+                }
+                if new == 1 { "Falta 1: " } else { "Faltan {new}: " }
+                "{money(s.new_expenses)} en gastos y {money(s.new_incomes)} en ingresos."
+            }
+            if s.created_excluded > 0 {
+                span { class: "gmail__connection-meta", 
+                    if s.created_excluded == 1 { "1 se agrega sin contabilizar" } else { "{s.created_excluded} se agregan sin contabilizar" }
+                    ": pagos de tu tarjeta o pases entre tus cuentas."
+                 }
+            }
+            details {
+                summary { "Ver lo que falta" }
+                ul { class: "gmail__own-examples",
+                    for (i, l) in s.new_lines.iter().enumerate() {
+                        li { key: "{i}",
+                            span { "{short_date(l.date)}" }
+                            span { title: "{l.description}",
+                                "{l.description}"
+                                match l.excluded_reason {
+                                    Some(ExclusionReason::CardPayment) => " (pago de tarjeta)",
+                                    Some(ExclusionReason::OwnTransfer) => " (entre tus cuentas)",
+                                    None => "",
+                                }
+                            }
+                            span { "{money(l.amount)}" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Los bancos cierran sus PDF con el documento de identidad.
+#[component]
+fn Password() -> Element {
+    let app = use_app();
+    let saved = app.read(|db| db.setting::<bool>(jobs::HAS_STATEMENT_SECRET))?.unwrap_or_default();
+    let mut editing = use_signal(|| false);
+    let mut value = use_signal(String::new);
+    let mut save = move |text: String| {
+        let done = app.peek(|db| Ok(jobs::set_statement_secret(db, &text)));
+        app.refresh();
+        match done {
+            Some(Ok(())) => {
+                editing.set(false);
+                value.set(String::new());
+                app.notify(if text.is_empty() { "Clave borrada" } else { "Clave guardada en tu llavero" });
+            }
+            Some(Err(e)) => app.error(e),
+            None => {}
+        }
+    };
+    if saved && !editing() {
+        return rsx! {
+            div { class: "gmail__dni-configured-row",
+                p { class: "gmail__dni-configured", "Clave de los PDF guardada" }
+                div { class: "gmail__actions",
+                    button { r#type: "button", class: "asistente__link", onclick: move |_| editing.set(true), "Cambiar la clave" }
+                    button { r#type: "button", class: "gmail__disconnect-btn", onclick: move |_| save(String::new()), "Borrar la clave" }
+                }
+            }
+        };
+    }
+    rsx! {
+        form {
+            class: "gmail__dni-form",
+            onsubmit: move |e| {
+                e.prevent_default();
+                let text = value.read().trim().to_owned();
+                if !text.is_empty() {
+                    save(text);
+                }
+            },
+            TextField {
+                label: "Clave de tus estados de cuenta en PDF",
+                kind: "password",
+                value: value(),
+                oninput: move |v| value.set(v),
+                hint: "Suele ser tu número de DNI. Se guarda en el llavero de tu sistema y solo se usa para abrir los PDF.",
+            }
+            Button { variant: Variant::Secondary, submit: true, disabled: value.read().trim().is_empty(), "Guardar clave" }
+        }
+    }
+}

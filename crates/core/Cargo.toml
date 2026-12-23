@@ -1,0 +1,21 @@
+[package]
+name = "caudal-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+# krilla 0.8 exige Rust 1.92 y el proyecto declara 1.89.
+krilla = { version = "0.7", default-features = false }
+regex = "1"
+rusqlite = { version = "0.44", features = ["bundled", "functions", "backup"] }
+unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4"] }
+schemars = { version = "1", features = ["chrono04"] }
+sha2 = "0.11"
+skrifa = "0.37"
+tempfile = "3"

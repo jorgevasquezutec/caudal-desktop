@@ -1,0 +1,29 @@
+//! Reglas de negocio sobre la base de datos.
+
+pub mod allocations;
+pub mod attachments;
+pub mod categories;
+pub mod changes;
+pub mod deductions;
+pub mod documents;
+pub mod donation_receipts;
+pub mod exclusion;
+pub mod export;
+pub mod fx;
+pub mod insights;
+pub mod mailboxes;
+pub mod movements;
+pub mod names;
+pub mod people;
+pub mod proposals;
+pub mod receivables;
+pub mod recurring;
+pub mod reports;
+pub mod rhe;
+pub mod rhe_table;
+pub mod rules;
+pub mod statement_import;
+pub mod statement_pdf;
+pub mod tags;
+pub mod taxes;
+pub mod taxes_table;

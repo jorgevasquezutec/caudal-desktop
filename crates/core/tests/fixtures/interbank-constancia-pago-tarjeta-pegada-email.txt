@@ -1,0 +1,10 @@
+<html><body><table>
+<tr><td><p>Hola ANA,</p></td></tr>
+<tr><td><p>A continuación te enviamos el detalle de tu operación</p></td></tr>
+<tr><td><p>Constancia de pago</p></td></tr>
+<tr><td><p>16 Ene 2026 09:13 AM</p></td></tr>
+<tr><td><p>Código de operación:</p></td><td><p>0000001</p></td></tr>
+<tr><td><p>Cuenta cargo:</p></td><td><p>Millonaria Soles100 0000000002</p></td></tr>
+<tr><td><p>Tarjeta de crédito:</p></td><td><p>Visa Soles400000******0004</p></td></tr>
+<tr><td><p>Moneda y monto:</p></td><td><p>S/ 486.27</p></td></tr>
+</table></body></html>

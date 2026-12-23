@@ -1,0 +1,180 @@
+//! Dónde está instalado cada agente. Una app abierta desde Finder no hereda el
+//! PATH de la terminal, así que también se mira en los lugares habituales.
+
+use crate::Agent;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tokio::process::Command;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installed {
+    pub agent: Agent,
+    pub path: PathBuf,
+}
+
+impl Installed {
+    /// Lo que responde a `--version`; sirve para saber que de verdad arranca.
+    pub async fn version(&self) -> Option<String> {
+        let mut command = command(&self.path);
+        command.arg("--version").kill_on_drop(true);
+        let output = tokio::time::timeout(Duration::from_secs(10), command.output()).await.ok()?.ok()?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let version = text.split_whitespace().find(|w| w.starts_with(|c: char| c.is_ascii_digit()))?;
+        output.status.success().then(|| version.to_owned())
+    }
+}
+
+/// El PATH con la carpeta del agente primero: Codex y Gemini necesitan el `node`
+/// que está a su lado.
+fn path_for(binary: &Path) -> std::ffi::OsString {
+    let current = std::env::var_os("PATH").unwrap_or_default();
+    let dirs = binary.parent().map(Path::to_path_buf).into_iter().chain(std::env::split_paths(&current));
+    std::env::join_paths(dirs).unwrap_or(current)
+}
+
+/// En Windows, npm deja un `claude.cmd` que abre el programa de verdad. Pasar por
+/// `cmd.exe` no sirve: no admite argumentos de varias líneas. Este es su destino.
+fn shim_target(shim: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(shim).ok()?;
+    let quoted = text.lines().find(|l| l.contains("%*"))?.split('"').skip(1).step_by(2);
+    let relative = quoted.filter_map(|q| q.strip_prefix(r"%dp0%\").or(q.strip_prefix(r"%~dp0\"))).last()?;
+    let target = relative.split('\\').fold(shim.parent()?.to_path_buf(), |path, part| path.join(part));
+    target.is_file().then_some(target)
+}
+
+fn is_shim(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd"))
+}
+
+/// Listo para agregarle argumentos.
+pub(crate) fn command(path: &Path) -> Command {
+    let target = if is_shim(path) { shim_target(path) } else { None };
+    let mut command = match target {
+        Some(program) if program.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) => Command::new(program),
+        Some(script) => {
+            let node = path.with_file_name("node.exe");
+            let mut command = Command::new(if node.is_file() { node } else { "node".into() });
+            command.arg(script);
+            command
+        }
+        None => Command::new(path),
+    };
+    // CREATE_NO_WINDOW: Caudal no tiene consola y Windows abriría una por cada agente.
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
+    command.env("PATH", path_for(path));
+    command
+}
+
+fn usual_dirs(home: &Path) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = [".local/bin", ".claude/local", ".volta/bin", ".bun/bin", ".npm-global/bin", ".cargo/bin"]
+        .iter()
+        .map(|d| home.join(d))
+        .collect();
+    if cfg!(windows) {
+        dirs.push(home.join("AppData/Roaming/npm"));
+        return dirs;
+    }
+    dirs.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from));
+    // nvm guarda cada versión de node aparte: primero la más nueva.
+    let mut versions: Vec<_> = std::fs::read_dir(home.join(".nvm/versions/node"))
+        .map(|entries| entries.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    versions.sort_by_key(|p: &PathBuf| {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        std::cmp::Reverse(name.split(['v', '.']).filter_map(|n| n.parse().ok()).collect::<Vec<u32>>())
+    });
+    dirs.extend(versions.into_iter().map(|v| v.join("bin")));
+    dirs
+}
+
+fn is_program(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        path.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    if is_shim(path) {
+        shim_target(path).is_some()
+    } else {
+        path.is_file()
+    }
+}
+
+fn find_in(agent: Agent, dirs: impl IntoIterator<Item = PathBuf>) -> Option<Installed> {
+    let endings: &[&str] = if cfg!(windows) { &[".exe", ".cmd"] } else { &[""] };
+    // Una ruta relativa en el PATH dependería de dónde se abrió la app.
+    let mut paths = dirs
+        .into_iter()
+        .filter(|d| d.is_absolute())
+        .flat_map(|d| endings.iter().map(move |end| d.join(format!("{}{end}", agent.binary()))));
+    let path = paths.find(|p| is_program(p))?;
+    Some(Installed { agent, path })
+}
+
+/// `CAUDAL_CLAUDE`, `CAUDAL_CODEX` y `CAUDAL_GEMINI` permiten indicar otro lugar.
+pub fn find(agent: Agent) -> Option<Installed> {
+    if let Some(path) = std::env::var_os(format!("CAUDAL_{}", agent.binary().to_uppercase())) {
+        let path = PathBuf::from(path);
+        return is_program(&path).then_some(Installed { agent, path });
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let usual = dirs::home_dir().map(|h| usual_dirs(&h)).unwrap_or_default();
+    find_in(agent, std::env::split_paths(&path).chain(usual))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn program(path: &Path, mode: u32) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "#!/bin/sh\necho 'codex-cli 1.2.3'\n").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[tokio::test]
+    async fn prefiere_el_node_mas_nuevo_y_pregunta_la_version() {
+        let home = tempfile::tempdir().unwrap();
+        for v in ["v9.0.0", "v22.21.1", "v22.3.0"] {
+            program(&home.path().join(".nvm/versions/node").join(v).join("bin/codex"), 0o755);
+        }
+        let only_nvm = usual_dirs(home.path()).into_iter().filter(|d| d.starts_with(home.path()));
+        let found = find_in(Agent::Codex, only_nvm).unwrap();
+        assert!(found.path.to_string_lossy().contains("v22.21.1"), "{found:?}");
+        assert_eq!(found.version().await.as_deref(), Some("1.2.3"));
+        assert_eq!(find_in(Agent::Gemini, usual_dirs(home.path()).into_iter().take(1)), None);
+    }
+
+    /// Los dos formatos que escribe npm (`cmd-shim`) y el de pnpm.
+    #[test]
+    fn sigue_el_acceso_directo_de_npm_hasta_el_programa() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        for (line, target) in [
+            (r#""%dp0%\node_modules\claude\claude.exe"   %*"#, "bin/node_modules/claude/claude.exe"),
+            (
+                r#"endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\node_modules\codex\codex.js" %*"#,
+                "bin/node_modules/codex/codex.js",
+            ),
+            (r#"  "%~dp0\node.exe"  "%~dp0\..\global\gemini.js" %*"#, "bin/../global/gemini.js"),
+        ] {
+            let target = dir.path().join(target);
+            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+            std::fs::create_dir_all(&bin).unwrap();
+            std::fs::write(bin.join("x.cmd"), format!("@ECHO off\r\nCALL :find_dp0\r\n{line}\r\n")).unwrap();
+            assert_eq!(shim_target(&bin.join("x.cmd")), None, "todavía no existe");
+            std::fs::write(&target, "").unwrap();
+            assert_eq!(shim_target(&bin.join("x.cmd")), Some(target));
+        }
+    }
+
+    #[test]
+    fn ignora_lo_que_no_se_puede_ejecutar_y_las_rutas_relativas() {
+        let dir = tempfile::tempdir().unwrap();
+        program(&dir.path().join("claude"), 0o644);
+        assert_eq!(find_in(Agent::Claude, [dir.path().to_owned(), PathBuf::from(".")]), None);
+    }
+}

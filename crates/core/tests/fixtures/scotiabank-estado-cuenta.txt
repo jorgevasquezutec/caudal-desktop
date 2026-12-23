@@ -1,0 +1,21 @@
+DEL PERIODO DE FACTURACION DEL 27-04-2026 AL 26-05-2026
+TNA Moratoria soles: 11.78%   TNA Moratoria dólares: 9.45%
+Fecha Compra Fecha Proceso Descripción
+                                                            Soles                   Dólares
+
+Saldo Anterior                                              138.40
+
+CONSUMO DEL TITULAR: NOMBRE FALSO
+  27/05/26      29/05/26    TIENDA DE PRUEBA LIMA PE        50.00
+  28/05/26      30/05/26    OTRA TIENDA Ate PE              264.35
+  05/06/26      07/06/26    COMPRA EN DOLARES LIMA PE                               20.00
+
+INTERESES,COMISIONES Y GASTOS
+  26/05/26      26/05/26    SEGURO DE DESGRAVAMEN                                   0.09
+  26/05/26      26/05/26    REVERSION DE INTERES            1.50-
+
+PAGOS Y AJUSTES
+  28/04/26      28/04/26    GRACIAS POR SU PAGO LIMA PER    138.40-
+  25/05/26      25/05/26    BORRADO TIENDA DE PRUEBA        8.50-
+
+Deuda Total                                                 345.70

@@ -1,0 +1,118 @@
+                                    <!-- Código de operación -->
+                                    <tr>
+                                        <td align="left" class="detail-label"
+                                            style="padding-bottom: 16px; vertical-align: top;">
+                                            <p
+                                                style="margin: 0; color: #969ba5; font-size: 16px; letter-spacing: 0.2px; line-height: 24px;">
+                                                Código de operación
+                                            </p>
+                                        </td>
+                                        <td align="right" class="detail-value" style="padding-bottom: 16px;">
+                                            <p
+                                                style="margin: 0; color: #181a1d; font-size: 16px; letter-spacing: 0.2px; line-height: 24px;">
+                                                <span>99999999</span>
+                                            </p>
+                                        </td>
+                                    </tr>
+
+                                    <!-- Fecha y hora -->
+                                    <tr>
+                                        <td align="left" class="detail-label"
+                                            style="padding-bottom: 16px; vertical-align: top;">
+                                            <p
+                                                style="margin: 0; color: #969ba5; font-size: 16px; letter-spacing: 0.2px; line-height: 24px;">
+                                                Fecha y hora
+                                            </p>
+                                        </td>
+                                        <td align="right" class="detail-value" style="padding-bottom: 16px;">
+                                            <p
+                                                style="margin: 0; color: #181a1d; font-size: 16px; letter-spacing: 0.2px; line-height: 24px;">
+                                                <span>30 Jun 2026</span>
+                                            </p>
+                                            <p
+                                                style="margin: 0; color: #181a1d; font-size: 16px; letter-spacing: 0.2px; line-height: 24px;">
+                                                <span>06:50 PM</span>
+                                            </p>
+                                        </td>
+                                    </tr>
+
+                                    <!-- Cuenta cargo -->
+                                    <tr>
+                                        <td align="left" class="detail-label"
+                                            style="padding-bottom: 16px; vertical-align: top;">
+                                            <p
+                                                style="margin: 0; color: #969ba5; font-size: 16px; letter-spacing: 0.2px; line-height: 24px;">
+                                                Cuenta cargo
+                                            </p>
+                                        </td>
+                                        <td align="right" class="detail-value" style="padding-bottom: 16px;">
+                                            <p
+                                                style="margin: 0; color: #181a1d; font-size: 16px; letter-spacing: 0.2px; line-height: 24px;">
+                                                <span>Ahorro Sueldo</span>
+                                            </p>
+                                            <p
+                                                style="margin: 0; color: #181a1d; font-size: 16px; letter-spacing: 0.2px; line-height: 24px;">
+                                                <span>Soles</span>
+                                            </p>
+                                            <p
+                                                style="margin: 0; color: #181a1d; font-size: 16px; letter-spacing: 0.2px; line-height: 24px;">
+                                                <span>100 1111111111</span>
+                                            </p>
+                                        </td>
+                                    </tr>
+
+                                    <!-- Tarjeta de crédito -->
+                                    <tr>
+                                        <td align="left" class="detail-label"
+                                            style="padding-bottom: 16px; vertical-align: top;">
+                                            <p
+                                                style="margin: 0; color: #969ba5; font-size: 16px; letter-spacing: 0.2px; line-height: 24px;">
+                                                Tarjeta de crédito
+                                            </p>
+                                        </td>
+                                        <td align="right" class="detail-value" style="padding-bottom: 16px;">
+                                            <p
+                                                style="margin: 0; color: #181a1d; font-size: 16px; letter-spacing: 0.2px; line-height: 24px;">
+                                                <span>Ana Torres</span>
+                                            </p>
+                                            <p
+                                                style="margin: 0; color: #181a1d; font-size: 16px; letter-spacing: 0.2px; line-height: 24px;">
+                                                <span>400000******0000</span>
+                                            </p>
+                                        </td>
+                                    </tr>
+                                    
+                                    <!-- Tipo de operación -->
+                                    <tr>
+                                        <td align="left" class="detail-label"
+                                            style="padding-bottom: 16px; vertical-align: top;">
+                                            <p
+                                                style="margin: 0; color: #969ba5; font-size: 16px; letter-spacing: 0.2px; line-height: 24px;">
+                                                Tipo de operación
+                                            </p>
+                                        </td>
+                                        <td align="right" class="detail-value" style="padding-bottom: 16px;">
+                                            <p
+                                                style="margin: 0; color: #181a1d; font-size: 16px; letter-spacing: 0.2px; line-height: 24px;">
+                                                <span>Pago inmediato</span>
+                                            </p>
+                                        </td>
+                                    </tr>
+
+                                    <!-- Moneda y monto -->
+                                    <tr>
+                                        <td align="left" class="detail-label"
+                                            style="padding-bottom: 16px; vertical-align: top;">
+                                            <p
+                                                style="margin: 0; color: #969ba5; font-size: 16px; letter-spacing: 0.2px; line-height: 24px;">
+                                                Moneda y monto
+                                            </p>
+                                        </td>
+                                        <td align="right" class="detail-value" style="padding-bottom: 16px;">
+                                            <p
+                                                style="margin: 0; color: #181a1d; font-size: 16px; letter-spacing: 0.2px; line-height: 24px;">
+                                                <span>S/</span> <span>127.43</span>
+                                            </p>
+                                        </td>
+                                    </tr>
+

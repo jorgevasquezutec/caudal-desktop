@@ -1,0 +1,147 @@
+//! Cambios pedidos en el chat de Caudal. Solo existen dentro de esa conversación
+//! y ninguno toca las cuentas: quedan ensayados y a la vista, por confirmar.
+
+use crate::Caudal;
+use caudal_core::error::{Error, Result};
+use caudal_core::services::changes::{self, Change, ChangeStatus, Entry};
+use caudal_core::services::{exclusion, proposals, reports, rhe, rules, tags};
+use caudal_core::Db;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::CallToolResult;
+use rmcp::{schemars, tool, tool_router};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+const NEXT: &str = "Todavía NO está hecho: la persona lo ve en una tarjeta con el botón Confirmar. No digas que ya se hizo.";
+const MAX_LISTED: usize = 60;
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WithdrawArgs {
+    /// Los «pendingId» que ya no van.
+    ids: Vec<String>,
+}
+
+fn pending(e: &Entry) -> Value {
+    let mut v = json!({"pendingId": e.id, "title": e.effect.title, "details": e.effect.lines, "next": NEXT});
+    if let Some(warning) = &e.effect.warning {
+        v["warning"] = json!(warning);
+    }
+    v
+}
+
+fn withdraw(db: &Db, turn: &str, ids: &[String]) -> Result<Value> {
+    let known = changes::of_turn(db, turn)?;
+    if let Some(id) = ids.iter().find(|id| !known.iter().any(|e| e.id == **id && e.status == ChangeStatus::Pending)) {
+        return Err(Error::not_found(format!("No hay ningún cambio por confirmar con el id «{id}»")));
+    }
+    for id in ids {
+        changes::cancel(db, turn, Some(id))?;
+    }
+    let left = changes::of_turn(db, turn)?.iter().filter(|e| e.status == ChangeStatus::Pending).count();
+    Ok(json!({"withdrawn": ids.len(), "stillPending": left}))
+}
+
+fn to_decide(db: &Db) -> Result<Value> {
+    let waiting = proposals::pending(db)?;
+    let list = waiting
+        .iter()
+        .take(MAX_LISTED)
+        .map(|p| Ok(json!({"id": p.id, "text": changes::proposal_line(db, &p.payload)?, "reason": p.reason})))
+        .collect::<Result<Vec<_>>>()?;
+    let categories = reports::category_names(db)?;
+    let tag_names: HashMap<_, _> = tags::list(db)?.into_iter().map(|t| (t.tag.id, t.tag.name)).collect();
+    let rules: Vec<_> = rules::list(db)?
+        .iter()
+        .map(|r| {
+            let category = r.category_id.as_ref().and_then(|id| categories.get(id));
+            let tags: Vec<_> = r.tag_ids.iter().filter_map(|id| tag_names.get(id)).collect();
+            json!({"keyword": r.keyword, "category": category, "tags": tags})
+        })
+        .collect();
+    let receipts: Vec<_> = rhe::drafts(db, Some(rhe::DraftStatus::Pending))?
+        .iter()
+        .map(|d| json!({"id": d.id, "client": d.client_name, "description": d.description, "gross": d.gross_amount}))
+        .collect();
+    Ok(json!({
+        "proposals": {"total": waiting.len(), "list": list},
+        "receiptsToIssue": receipts,
+        "rules": rules,
+        "ownNames": exclusion::own_names(db)?,
+        "transferDestinations": exclusion::destinations(db)?,
+    }))
+}
+
+impl Caudal {
+    fn change(&self, change: Change) -> CallToolResult {
+        self.json(|db| changes::propose(db, &self.turn, change).map(|e| pending(&e)))
+    }
+}
+
+/// Una herramienta por operación: el nombre y la descripción son lo único que cambia.
+macro_rules! change_tools {
+    ($($fn:ident($args:ident) => $variant:ident, $name:literal, $title:literal, $destructive:literal, $description:literal;)+) => {
+        #[tool_router(router = change_tools, vis = "pub(crate)")]
+        impl Caudal {
+            $(
+                #[tool(
+                    name = $name,
+                    description = $description,
+                    annotations(title = $title, read_only_hint = false, destructive_hint = $destructive, open_world_hint = false)
+                )]
+                fn $fn(&self, Parameters(a): Parameters<changes::$args>) -> CallToolResult {
+                    self.change(Change::$variant(a))
+                }
+            )+
+
+            #[tool(
+                name = "quitar_pendientes",
+                description = "Retira cambios que pediste y siguen por confirmar: si te equivocaste, o la persona corrigió algo. Después pide el correcto.",
+                annotations(title = "Retirar cambios por confirmar", read_only_hint = false, destructive_hint = false, open_world_hint = false)
+            )]
+            fn withdraw(&self, Parameters(a): Parameters<WithdrawArgs>) -> CallToolResult {
+                self.json(|db| withdraw(db, &self.turn, &a.ids))
+            }
+
+            #[tool(
+                name = "pendientes_y_ajustes",
+                description = "Lo que espera una decisión y lo configurado: propuestas por aprobar, recibos por honorarios por emitir, reglas, nombres propios en los bancos y a qué banco propio llega cada transferencia.",
+                annotations(title = "Pendientes y ajustes", read_only_hint = true, open_world_hint = false)
+            )]
+            fn to_decide(&self) -> CallToolResult {
+                self.json(to_decide)
+            }
+        }
+    };
+}
+
+change_tools! {
+    create_movement(CreateMovement) => CreateMovement, "registrar_movimiento", "Registrar un movimiento", false,
+        "Registra un gasto o un ingreso. Si le pagaron algo que le debían, usa por_cobrar_cambiar con registrar_cobro.";
+    edit_movements(EditMovements) => EditMovements, "editar_movimientos", "Editar movimientos", false,
+        "Cambia uno o varios movimientos: monto, fecha, comercio, nota, banco, categoría, etiquetas, si cuenta en los totales y si está revisado. Manda solo lo que cambia.";
+    delete_movements(DeleteMovements) => DeleteMovements, "eliminar_movimientos", "Eliminar movimientos", true,
+        "Elimina uno o varios movimientos. Si solo no debe contar en los totales, usa editar_movimientos con excluded.";
+    change_inbox(ChangeInbox) => Inbox, "revisar_bandeja", "Revisar lo pendiente", false,
+        "Da el visto bueno a lo pendiente: lo de Por revisar, las propuestas de un agente, o los pagos de tarjeta y transferencias propias que todavía cuentan.";
+    change_category(ChangeCategory) => Category, "categoria_cambiar", "Cambiar categorías", true,
+        "Crea, edita o elimina una categoría.";
+    change_tag(ChangeTag) => Tag, "etiqueta_cambiar", "Cambiar etiquetas", true, "Crea, renombra o elimina una etiqueta.";
+    change_rule(ChangeRule) => Rule, "regla_cambiar", "Cambiar reglas", true,
+        "Crea, edita, elimina o aplica una regla: lo que contenga la palabra clave recibe esa categoría o esas etiquetas.";
+    change_recurring(ChangeRecurring) => Recurring, "recurrente_cambiar", "Cambiar recurrentes", true,
+        "Crea, edita, termina o elimina algo que se repite cada mes: alquiler, sueldo, suscripciones.";
+    change_receivable(ChangeReceivable) => Receivable, "por_cobrar_cambiar", "Cambiar lo que le deben", true,
+        "Lo que le deben a la persona: anotarlo, editarlo, registrar que pagaron, posponer una cuota, cerrarlo o eliminarlo.";
+    change_allocation(ChangeAllocation) => Allocation, "apartado_cambiar", "Cambiar apartados", true,
+        "Crea, edita o elimina un apartado (parte de cada ingreso que se reserva), o marca un mes como ya apartado.";
+    change_tax(ChangeTax) => Tax, "impuesto_cambiar", "Cambiar impuestos", false,
+        "Pagos a cuenta de renta, RUC, suspensión de retenciones, valor de la UIT y qué comercios son deducibles.";
+    change_receipt(ChangeReceipt) => Receipt, "recibo_cambiar", "Cambiar recibos por emitir", false,
+        "Recibos por honorarios por emitir: crear uno, anotar el número con que se emitió o descartarlo. No emite en SUNAT.";
+    change_person(ChangePerson) => Person, "persona_cambiar", "Juntar o separar personas", false,
+        "Junta dos nombres que son la misma persona, o los separa.";
+    change_own_accounts(ChangeOwnAccounts) => OwnAccounts, "cuentas_propias_cambiar", "Cambiar cuentas propias", false,
+        "Los nombres de la persona en sus bancos y a qué banco propio llega lo que se transfiere.";
+}

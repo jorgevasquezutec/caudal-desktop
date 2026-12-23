@@ -1,0 +1,263 @@
+//! Texto de un PDF con `pdftotext` (poppler).
+//!
+//! La clave del PDF suele ser el DNI: nunca aparece en un error ni en un log. El
+//! archivo temporal solo lo puede leer el usuario y se borra al terminar.
+
+use super::ParserDeps;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const NOT_INSTALLED: &str = "Falta pdftotext, el programa que lee los PDF. Instálalo con \"brew install poppler\" \
+     (macOS) o \"sudo apt install poppler-utils\" (Linux), o agrega Poppler al PATH (Windows), y vuelve a intentar.";
+const MISSING_PASSWORD: &str = "El PDF está protegido y falta la clave para abrirlo";
+const WRONG_PASSWORD: &str = "Contraseña incorrecta: esa clave no abre el PDF";
+const UNREADABLE: &str = "No se pudo leer el PDF";
+const TOO_BIG: &str = "El PDF es demasiado grande para leerlo";
+const TOO_SLOW: &str = "El PDF tardó demasiado en leerse";
+
+/// Un PDF malicioso puede expandirse sin fin o no terminar nunca.
+const MAX_TEXT: u64 = 20 * 1024 * 1024;
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Los parsers conectados al sistema: `pdftotext` y las claves que guarda la app.
+pub struct SystemDeps<F> {
+    secret: F,
+}
+
+impl<F: Fn(&str) -> Option<String>> SystemDeps<F> {
+    /// `secret` recibe "io" o "scotiabank" y devuelve la clave de esos PDF.
+    pub fn new(secret: F) -> Self {
+        Self { secret }
+    }
+}
+
+impl<F: Fn(&str) -> Option<String>> ParserDeps for SystemDeps<F> {
+    fn pdf_layout(&self, pdf: &[u8], password: Option<&str>) -> Result<String, String> {
+        extract(find_pdftotext().as_deref(), pdf, &["-layout"], password, TIMEOUT)
+    }
+    fn pdf_raw_first_page(&self, pdf: &[u8]) -> Result<String, String> {
+        extract(find_pdftotext().as_deref(), pdf, &["-f", "1", "-l", "1", "-raw"], None, TIMEOUT)
+    }
+    fn statement_secret(&self, provider: &str) -> Option<String> {
+        (self.secret)(provider)
+    }
+}
+
+/// Busca en PATH y en los lugares habituales: una app abierta desde Finder no
+/// hereda el PATH de la shell.
+fn find_pdftotext() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    find_in(std::env::split_paths(&path).chain(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from)))
+}
+
+fn find_in(dirs: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+    let name = format!("pdftotext{}", std::env::consts::EXE_SUFFIX);
+    dirs.filter(|d| d.is_absolute()).map(|d| d.join(&name)).find(|p| p.is_file())
+}
+
+fn extract(
+    program: Option<&Path>,
+    pdf: &[u8],
+    options: &[&str],
+    password: Option<&str>,
+    timeout: Duration,
+) -> Result<String, String> {
+    let program = program.ok_or(NOT_INSTALLED)?;
+    // `tempfile` crea el archivo con permisos 0600 y lo borra al salir de aquí, falle o no.
+    let mut file = tempfile::Builder::new()
+        .prefix("caudal-")
+        .suffix(".pdf")
+        .tempfile()
+        .map_err(|_| "No se pudo crear el archivo temporal para leer el PDF")?;
+    file.write_all(pdf).and_then(|()| file.flush()).map_err(|_| UNREADABLE)?;
+
+    let mut command = Command::new(program);
+    command.args(options).args(["-enc", "UTF-8", "-eol", "unix"]);
+    // CREATE_NO_WINDOW: sin esto parpadea una consola por cada PDF.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    if let Some(password) = password {
+        command.args(["-upw", password]);
+    }
+    command.arg(file.path()).arg("-");
+
+    // El detalle de estos errores no se muestra: podría arrastrar los argumentos.
+    let (status, text, errors) = run(&mut command, timeout).map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound => NOT_INSTALLED,
+        io::ErrorKind::TimedOut => TOO_SLOW,
+        _ => UNREADABLE,
+    })?;
+    if text.len() as u64 > MAX_TEXT {
+        return Err(TOO_BIG.into());
+    }
+    if status.success() {
+        return Ok(String::from_utf8_lossy(&text).into_owned());
+    }
+    let locked = String::from_utf8_lossy(&errors).to_lowercase().contains("incorrect password");
+    Err(match (locked, password) {
+        (true, None) => MISSING_PASSWORD,
+        (true, Some(_)) => WRONG_PASSWORD,
+        _ => UNREADABLE,
+    }
+    .into())
+}
+
+/// Ejecuta con tope de tiempo y de salida. Devuelve estado, salida y errores.
+fn run(command: &mut Command, timeout: Duration) -> io::Result<(ExitStatus, Vec<u8>, Vec<u8>)> {
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let stdout = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    let mut stderr = child.stderr.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    // Al pasar el tope se cierra la tubería y el programa termina solo.
+    let text = thread::spawn(move || read_up_to(stdout, MAX_TEXT + 1));
+    let errors = thread::spawn(move || {
+        let head = read_up_to(&mut stderr, 64 * 1024);
+        // Un PDF con muchas advertencias bloquearía al programa si nadie las lee.
+        let _ = io::copy(&mut stderr, &mut io::sink());
+        head
+    });
+
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        thread::sleep(Duration::from_millis(10));
+    };
+    Ok((status, text.join().unwrap_or_default(), errors.join().unwrap_or_default()))
+}
+
+fn read_up_to(source: impl Read, max: u64) -> Vec<u8> {
+    let mut out = Vec::new();
+    // Si la lectura se corta, el estado de salida del programa ya lo dice.
+    let _ = source.take(max).read_to_end(&mut out);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOCKED: &[u8] = include_bytes!("../../tests/fixtures/encrypted-sample.pdf");
+
+    /// Las pruebas con PDF de verdad necesitan poppler; sin él se avisa y se omiten.
+    fn deps() -> Option<impl ParserDeps> {
+        if find_pdftotext().is_none() {
+            eprintln!("OMITIDA: instala poppler (pdftotext) para correr esta prueba");
+            return None;
+        }
+        Some(SystemDeps::new(|_: &str| None))
+    }
+
+    #[test]
+    fn abre_un_pdf_protegido_y_conserva_la_disposicion() {
+        let Some(deps) = deps() else { return };
+        let text = deps.pdf_layout(LOCKED, Some("12345678")).unwrap();
+        assert!(text.contains("Línea de prueba"), "{text}");
+        assert!(text.contains("Monto: S/ 10.00"), "{text}");
+        assert!(text.lines().any(|l| l.contains("FECHA  ") && l.contains("SOLES  ") && l.contains("DÓLARES")), "{text}");
+    }
+
+    #[test]
+    fn distingue_clave_incorrecta_de_clave_faltante() {
+        let Some(deps) = deps() else { return };
+        assert_eq!(deps.pdf_layout(LOCKED, Some("otra-clave")).unwrap_err(), WRONG_PASSWORD);
+        assert_eq!(deps.pdf_layout(LOCKED, None).unwrap_err(), MISSING_PASSWORD);
+        assert_eq!(deps.pdf_raw_first_page(LOCKED).unwrap_err(), MISSING_PASSWORD);
+    }
+
+    #[test]
+    fn un_archivo_que_no_es_pdf_da_un_error_claro() {
+        let Some(deps) = deps() else { return };
+        assert_eq!(deps.pdf_layout(b"esto no es un pdf", Some("clave")).unwrap_err(), UNREADABLE);
+        assert_eq!(deps.pdf_layout(b"", None).unwrap_err(), UNREADABLE);
+    }
+
+    #[test]
+    fn sin_pdftotext_dice_como_instalarlo() {
+        let empty = tempfile::tempdir().unwrap();
+        assert_eq!(find_in([empty.path().to_owned(), PathBuf::from("relativa")].into_iter()), None);
+        let missing = extract(None, b"x", &[], Some("clave"), TIMEOUT).unwrap_err();
+        assert!(missing.contains("brew install poppler"), "{missing}");
+        let gone = extract(Some(&empty.path().join("pdftotext")), b"x", &[], Some("clave"), TIMEOUT).unwrap_err();
+        assert_eq!(gone, NOT_INSTALLED);
+    }
+
+    #[test]
+    fn pide_la_clave_a_quien_la_guarda() {
+        let deps = SystemDeps::new(|provider: &str| (provider == "io").then(|| "12345678".to_owned()));
+        assert_eq!(deps.statement_secret("io").as_deref(), Some("12345678"));
+        assert_eq!(deps.statement_secret("scotiabank"), None);
+    }
+
+    #[cfg(unix)]
+    mod con_un_pdftotext_falso {
+        use super::*;
+        use std::os::unix::fs::PermissionsExt;
+
+        fn fake(script: &str) -> (tempfile::TempDir, PathBuf) {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("pdftotext");
+            std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            assert_eq!(find_in([dir.path().to_owned()].into_iter()).as_deref(), Some(path.as_path()));
+            (dir, path)
+        }
+
+        #[test]
+        fn la_clave_va_como_un_argumento_y_nunca_por_una_shell() {
+            let (_dir, program) = fake("printf '%s\\n' \"$@\"");
+            let text = extract(Some(&program), b"x", &["-layout"], Some("pw'; rm -rf /"), TIMEOUT).unwrap();
+            let args: Vec<_> = text.lines().collect();
+            assert_eq!(args[..7], ["-layout", "-enc", "UTF-8", "-eol", "unix", "-upw", "pw'; rm -rf /"]);
+            assert_eq!(args[8], "-");
+            assert!(!Path::new(args[7]).exists(), "el temporal debe borrarse");
+        }
+
+        #[test]
+        fn el_temporal_solo_lo_lee_el_usuario() {
+            let (_dir, program) = fake("ls -l \"$5\"");
+            let listing = extract(Some(&program), b"x", &[], None, TIMEOUT).unwrap();
+            assert!(listing.starts_with("-rw-------"), "{listing}");
+        }
+
+        #[test]
+        fn un_fallo_no_revela_la_clave_y_borra_el_temporal() {
+            let (dir, program) = fake("echo \"$8\" > \"$(dirname \"$0\")/ruta\"; echo \"fallo con $*\" >&2; exit 1");
+            let err = extract(Some(&program), b"x", &["-layout"], Some("clave-secreta"), TIMEOUT).unwrap_err();
+            assert_eq!(err, UNREADABLE);
+            let used = std::fs::read_to_string(dir.path().join("ruta")).unwrap();
+            assert!(used.trim().ends_with(".pdf") && !Path::new(used.trim()).exists(), "{used}");
+            let nul = extract(Some(&program), b"x", &[], Some("clave\0secreta"), TIMEOUT).unwrap_err();
+            assert_eq!(nul, UNREADABLE);
+        }
+
+        #[test]
+        fn un_pdf_que_no_termina_se_corta() {
+            let (_dir, program) = fake("exec sleep 30");
+            let start = Instant::now();
+            let err = extract(Some(&program), b"x", &[], None, Duration::from_millis(200)).unwrap_err();
+            assert_eq!(err, TOO_SLOW);
+            assert!(start.elapsed() < Duration::from_secs(10));
+        }
+
+        #[test]
+        fn un_pdf_que_se_expande_sin_fin_se_corta() {
+            let (_dir, program) = fake("exec yes aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+            assert_eq!(extract(Some(&program), b"x", &[], None, TIMEOUT).unwrap_err(), TOO_BIG);
+        }
+
+        #[test]
+        fn muchas_advertencias_no_bloquean_la_lectura() {
+            let (_dir, program) = fake("head -c 400000 /dev/zero >&2; echo listo");
+            assert_eq!(extract(Some(&program), b"x", &[], None, TIMEOUT).unwrap(), "listo\n");
+        }
+    }
+}

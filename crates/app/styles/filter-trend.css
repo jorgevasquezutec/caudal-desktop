@@ -1,0 +1,20 @@
+.filter-trend__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+  padding: var(--spacing-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.filter-trend__sentence {
+  margin: 0;
+  font-size: var(--font-size-body);
+  color: var(--color-secondary-ink);
+}
+
+.filter-trend__sentence strong {
+  color: var(--color-primary-ink);
+  font-weight: var(--font-weight-body-strong);
+}

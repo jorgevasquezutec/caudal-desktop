@@ -1,0 +1,9 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Dos afluentes que se juntan en un solo caudal. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#a85639"/>
+  <g transform="translate(100 100) scale(25.75)" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" fill="none">
+    <path d="M7.5 8C13 8 13 16 17 16"/>
+    <path d="M7.5 24C13 24 13 16 17 16"/>
+    <path d="M16.5 16H24.5" stroke-width="4.4"/>
+  </g>
+</svg>

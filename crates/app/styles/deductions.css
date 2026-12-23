@@ -1,0 +1,295 @@
+.deductions__page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xl);
+}
+
+.deductions__page-head h1 {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-title);
+  margin: 0;
+  color: var(--color-primary-ink);
+}
+
+.deductions__lead {
+  font-size: var(--font-size-body);
+  color: var(--color-secondary-ink);
+  max-width: 640px;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.deductions__progress-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.deductions__progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  flex-wrap: wrap;
+}
+
+.deductions__progress-amount {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-title);
+  color: var(--color-primary-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.deductions__progress-cap {
+  font-size: var(--font-size-body);
+  color: var(--color-secondary-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.deductions__bar {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+.deductions__bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-success-text);
+  transition: width 0.3s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deductions__bar-fill {
+    transition: none;
+  }
+}
+
+.deductions__bar-fill-full {
+  background: var(--color-accent, var(--color-success-text));
+}
+
+.deductions__remaining {
+  font-size: var(--font-size-caption, var(--font-size-body));
+  color: var(--color-secondary-ink);
+  margin: 0;
+}
+
+.deductions__disclaimer {
+  font-size: var(--font-size-caption, var(--font-size-body));
+  color: var(--color-secondary-ink);
+  line-height: 1.5;
+  margin: 0;
+  max-width: 640px;
+}
+
+.deductions__warning {
+  font-size: var(--font-size-caption, var(--font-size-body));
+  color: var(--color-critical-text);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.deductions__concept-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.deductions__concept-note {
+  font-size: var(--font-size-caption, 0.8125rem);
+  color: var(--color-secondary-ink);
+  line-height: 1.4;
+}
+
+.deductions__rate {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-secondary-ink);
+}
+
+.deductions__amount {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.deductions__at-risk {
+  color: var(--color-critical-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.deductions__map-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.deductions__map-head h2 {
+  font-size: var(--font-size-subtitle, 1.125rem);
+  font-weight: var(--font-weight-title);
+  margin: 0;
+  color: var(--color-primary-ink);
+}
+
+.deductions__select {
+  width: 100%;
+  max-width: 340px;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--color-surface);
+  color: var(--color-primary-ink);
+  font-size: var(--font-size-body);
+  font-family: inherit;
+}
+
+.deductions__select:focus-visible {
+  outline: 2px solid var(--color-accent, var(--color-success-text));
+  outline-offset: 1px;
+}
+
+.deductions__empty-explain {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.deductions__empty-title {
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  color: var(--color-primary-ink);
+}
+
+.deductions__dni-callout {
+  background: color-mix(in srgb, var(--color-accent) 7%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--color-accent) 25%, var(--color-border));
+}
+
+.deductions__dni-text {
+  margin: 0;
+  font-size: var(--font-size-body);
+  color: var(--color-secondary-ink);
+  line-height: 1.55;
+  max-width: 62ch;
+}
+
+.deductions__dni-text strong {
+  color: var(--color-primary-ink);
+}
+
+.deductions__progress-label {
+  font-size: var(--font-size-caption, 0.8125rem);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-muted-ink);
+}
+
+.deductions__how-to summary {
+  cursor: pointer;
+  font-size: var(--font-size-caption, var(--font-size-body));
+  color: var(--color-secondary-ink);
+}
+
+.deductions__how-to summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.deductions__how-to .deductions__disclaimer {
+  margin-top: 8px;
+}
+
+.deductions__answer-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  flex-wrap: wrap;
+}
+
+.deductions__answered summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--color-primary-ink);
+}
+
+.deductions__answered summary:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.deductions__answered-list {
+  list-style: none;
+  margin: var(--spacing-sm) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.deductions__answered-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  flex-wrap: wrap;
+  padding: var(--spacing-sm) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.deductions__answered-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--color-primary-ink);
+}
+
+.deductions__link-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: var(--font-size-body);
+  color: var(--color-secondary-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.deductions__link-btn:hover:not(:disabled) {
+  color: var(--color-primary-ink);
+}
+
+.deductions__link-btn:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.deductions__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.deductions__uit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--spacing-sm);
+}
+
+.deductions__how-to .deductions__uit {
+  margin-top: var(--spacing-md);
+}
+
+.deductions__answer {
+  min-width: 0;
+  padding: var(--spacing-xs) var(--spacing-md);
+}
+
+.deductions__answer-cell .deductions__select {
+  width: auto;
+}
+
+.deductions__answered-row .deductions__select {
+  width: 340px;
+}

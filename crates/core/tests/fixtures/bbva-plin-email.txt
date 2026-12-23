@@ -1,0 +1,285 @@
+<!DOCTYPE HTML PUBLIC '-//W3C//DTD HTML 4.01 Transitional//EN' 'http://www.=
+w3.org/TR/html4/loose.dtd'><html><head><meta name=3D'viewport' content=3D'w=
+idth=3Ddevice-width, initial-scale=3D1, maximum-scale=3D1, user-scalable=3D=
+0'><meta http-equiv=3D'Content-Type' content=3D'text/html;charset=3DUTF-8'>=
+<meta name=3D'format-detection' content=3D'telephone=3Dno'><meta name=3D'fo=
+rmat-detection' content=3D'date=3Dno'><meta name=3D'format-detection' conte=
+nt=3D'address=3Dno'><meta name=3D'format-detection' content=3D'email=3Dno'>=
+<style type=3D'text/css'> a[x-apple-data-detectors] {  color:inherit !impor=
+tant;text-decoration:none !important;font-size:inherit !important;font-fami=
+ly:inherit !important;font-weight:inherit !important;line-height:inherit !i=
+mportant;}.noBlueLinksLegal a, .noBlueLinksLegal span a{ color:#9c9b9b !imp=
+ortant;text-decoration:none !important;font-weight:normal !important;}ReadM=
+sgBody{ width:100%;}.ExternalClass{width:100%;}.ExternalClass, .ExternalCla=
+ss p, .ExternalClass span, .ExternalClass font, .ExternalClass td, .Externa=
+lClass div{line-height:100%;}body{-webkit-text-size-adjust:100%; -ms-text-s=
+ize-adjust:100%; margin:0 !important;}p{margin:1em 0;}table td{border-colla=
+pse:collapse;}img{outline:0;}a img{border:none;}@-ms-viewport{ width:device=
+-width;}</style><style type=3D'text/css'> @media only screen and (max-width=
+:480px) {  .container{width:100% !important;}.footer{width:auto !important;=
+margin-left:0;}.mobile-hidden{display:none !important;}.logo{display:block =
+!important;padding:0 !important;}img{max-width:100% !important;height:auto =
+!important;max-height:auto !important;}.header img{ max-width:100% !importa=
+nt;height:auto !important;max-height:auto !important;}.photo img{width:100%=
+ !important;max-width:100% !important;height:auto !important;}.drop{display=
+:block !important;width:100% !important;float:left;clear:both;}.footerlogo{=
+display:block !important;width:100% !important;padding-top:15px;float:left;=
+clear:both;}.nav4, .nav5, .nav6{display:none !important;}.tableBlock{width:=
+100% !important;}.responsive-td{width:100% !important;display:block !import=
+ant;padding:0 !important;}.fluid, .fluid-centered{width:100% !important;max=
+-width:100% !important;height:auto !important;margin-left:auto !important;m=
+argin-right:auto !important;}.fluid-centered{margin-left:auto !important;ma=
+rgin-right:auto !important;}body, .tb_properties{ font-family:Arial !import=
+ant;font-size:15px !important;color:#121212 !important;line-height:1.5 !imp=
+ortant;padding:0px !important;}.buttonstyles{ font-family:Arial, helvetica,=
+ sans-serif !important;color:#ffffff !important;font-size:15px !important;p=
+adding:16px 40px !important;}h1{ font-family:Arial !important;font-size:28p=
+x !important;color:#121212 !important;line-height:1 !important;}h2{ font-fa=
+mily:Arial !important;font-size:22px !important;color:#121212 !important;li=
+ne-height:1 !important;}h3{ font-family:Arial !important;font-size:18px !im=
+portant;color:#121212 !important;line-height:1 !important;}a:not(.buttonsty=
+les){ line-height:1 !important;}.mobile-hidden{ display:none !important;}.r=
+esponsive-td{width:100% !important;display:block !important;padding:0 !impo=
+rtant;}.mobile-showBlock{ display:block !important;}}@media only screen and=
+ (max-width:640px) {  .container{width:100% !important;}.mobile-hidden{disp=
+lay:none !important;}.logo{display:block !important;padding:0 !important;}.=
+photo img{width:100% !important;height:auto !important;}.nav5, .nav6{displa=
+y:none !important;}.fluid, .fluid-centered{width:100% !important;max-width:=
+100% !important;height:auto !important;margin-left:auto !important;margin-r=
+ight:auto !important;}.mobile-center{ text-align:center !important;}.mobile=
+-hiddenBlock{ display:none;}}</style><!--[if mso]><style type=3D'text/css'>=
+ body, table, td{font-family:Arial, helvetica, sans-serif;line-height:150%;=
+ font-size:15px;color:#121212;}</style><![endif]--><!-- =3D=3D=3D Ajustes M=
+obile Exclusivos (=E2=89=A4600px) =3D=3D=3D --><style type=3D'text/css'> @m=
+edia only screen and (max-width:600px) {  .detalle-label{display:block !imp=
+ortant;font-weight:normal !important;margin-bottom:2px !important;}.detalle=
+-valor{display:block !important;font-weight:700 !important;margin-bottom:10=
+px !important;}.promo-icono{width:70px !important;height:auto !important;}.=
+promo-texto{display:inline-block !important;font-size:14px !important;line-=
+height:18px !important;max-width:240px !important;word-wrap:break-word !imp=
+ortant;vertical-align:middle !important;}td[style*=3D'min-width:100%; heigh=
+t:124px;'] {  vertical-align:middle !important;}.footer-contacto{text-align=
+:center !important;width:100% !important;}.footer-contacto table{margin:0 a=
+uto !important;width:auto !important;}.footer-contacto td{display:inline-bl=
+ock !important;float:none !important;text-align:center !important;padding:5=
+px 8px !important;}.footer-phone, .footer-web, .footer-offices{display:inli=
+ne-block !important;text-align:center !important;float:none !important;}.fo=
+oter-phone, .footer-web{display:inline-block !important;vertical-align:midd=
+le !important;margin-right:12px !important;}.footer-offices{display:block !=
+important;margin-top:8px !important;width:100% !important;text-align:center=
+ !important;}table[style*=3D'background:#85c8ff'] {  width:100% !important;=
+max-width:450px !important;margin-left:auto !important;margin-right:auto !i=
+mportant;}table[width=3D'600'][style*=3D'background:#85c8ff'] {  width:100%=
+ !important;max-width:450px !important;}table[style*=3D'border:2px solid #0=
+01391'], table[style*=3D'background-color:#001391'] {  width:100% !importan=
+t;max-width:450px !important;margin-left:auto !important;margin-right:auto =
+!important;}td[style*=3D'height:124px;width:124px'] {  width:auto !importan=
+t;display:inline-block !important;vertical-align:middle !important;padding:=
+6px !important;}td[valign=3D'middle'] > table.stylingblock-content-wrapper =
+td{max-width:calc(100% - 56px) !important;display:inline-block !important;v=
+ertical-align:middle !important;padding:0 10px !important;}.footer-contacto=
+ img{float:none !important;display:inline-block !important;margin:0 6px 0 0=
+ !important;vertical-align:middle !important;}.tb_properties, .slot-styling=
+, .stylingblock-content-wrapper{box-sizing:border-box !important;}/* New st=
+yles for the blue container */ .blue-container{width:100% !important;max-wi=
+dth:450px !important;margin-left:auto !important;margin-right:auto !importa=
+nt;}.blue-container-table{width:100% !important;display:table !important;}.=
+blue-container-cell{display:table-cell !important;vertical-align:middle !im=
+portant;height:124px !important;}.blue-container-image{width:124px !importa=
+nt;text-align:center !important;padding:0 10px !important;}.blue-container-=
+text{padding:0 16px 0 10px !important;vertical-align:middle !important;}/* =
+FIXED:Mobile styles for blue container */ table.blue-container-mobile{width=
+:100% !important;padding:0 15px !important;}td.blue-container-cell-mobile{d=
+isplay:block !important;width:100% !important;text-align:center !important;=
+padding:15px 0 !important;}td.blue-container-image-mobile{display:inline-bl=
+ock !important;width:auto !important;padding:0 15px 0 0 !important;vertical=
+-align:middle !important;padding:0 0px 0 10px !important;}td.blue-container=
+-text-mobile{display:inline-block !important;width:auto !important;text-ali=
+gn:left !important;padding:0 !important;vertical-align:middle !important;pa=
+dding:0 0px 0 10px !important;}.blue-container-text-mobile .promo-texto{max=
+-width:220px !important;text-align:left !important;}/* Footer mobile fixes =
+*/ .footer-contacto-mobile{display:block !important;width:100% !important;t=
+ext-align:center !important;}.footer-contacto-mobile table{width:100% !impo=
+rtant;margin:0 auto !important;}.footer-contacto-mobile td{display:block !i=
+mportant;text-align:center !important;padding:5px 0 !important;}.footer-con=
+tact-item{display:inline-block !important;margin:0 10px !important;vertical=
+-align:middle !important;}.footer-offices-mobile{display:block !important;m=
+argin-top:10px !important;width:100% !important;text-align:center !importan=
+t;}.copyright-mobile{padding:0 30px !important;text-align:center !important=
+;}/* Center blue container content on mobile */ .blue-container-mobile{text=
+-align:center !important;}.blue-container-image-mobile{padding:0 10px 0 0 !=
+important;}.blue-container-text-mobile{text-align:center !important;padding=
+-left:10px !important;}.blue-container-text-mobile .promo-texto{text-align:=
+center !important;max-width:240px !important;}}</style></head><body bgcolor=
+=3D'#FFFFFF' text=3D'#808080' style=3D'margin:0;-webkit-text-size-adjust:no=
+ne;background-color:#FFFFFF;font-family:Arial, helvetica, sans-serif;line-h=
+eight:150%; font-size:15px;color:#121212;padding:0;' class=3D'body'><div st=
+yle=3D'font-size:0;line-height:0;'><custom name=3D'opencounter' type=3D'tra=
+cking' /><custom name=3D'usermatch' type=3D'tracking' /></div><table width=
+=3D'100%' border=3D'0' cellpadding=3D'0' cellspacing=3D'0' align=3D'center'=
+><tr><td align=3D'center' valign=3D'top'><custom type=3D'header' /></td></t=
+r><tr><td align=3D'center'><table cellspacing=3D'0' cellpadding=3D'0' borde=
+r=3D'0' width=3D'600' class=3D'container' align=3D'center'><tr><td><!-- add=
+ed the border style here --><table style=3D'background-color:#FFFFFF;border=
+:0px solid transparent;font-size:15px;font-family:Arial, helvetica, sans-se=
+rif;line-height:150%; color:#121212;' class=3D'tb_properties border_style' =
+cellspacing=3D'0' cellpadding=3D'0' bgcolor=3D'#FFFFFF' width=3D'100%'><!--=
+ end of comment --><tr><td align=3D'center' valign=3D'top'><table align=3D'=
+left' border=3D'0' cellpadding=3D'0' cellspacing=3D'0' width=3D'100%'><tr><=
+!-- added padding here --><td class=3D'content_padding' style=3D'border:0px=
+;padding:0px;'><!-- end of comment --><table border=3D'0' cellpadding=3D'0'=
+ cellspacing=3D'0' width=3D'100%'><tr><td align=3D'left' class=3D'header' v=
+align=3D'top'><table cellpadding=3D'0' cellspacing=3D'0' width=3D'100%' rol=
+e=3D'presentation' style=3D'border:0px;background-color:transparent;min-wid=
+th:100%; ' class=3D'slot-styling'><tr><td style=3D'padding:0px;' class=3D's=
+lot-styling camarker-inner'><table cellpadding=3D'0' cellspacing=3D'0' widt=
+h=3D'100%' role=3D'presentation' style=3D'min-width:100%; ' class=3D'stylin=
+gblock-content-wrapper'><tr><td class=3D'stylingblock-content-wrapper camar=
+ker-inner'><table cellpadding=3D'0' cellspacing=3D'0' role=3D'presentation'=
+ style=3D'width:100%;min-width:100%;' width=3D'100%'><tr><td><!-- LOGO:padd=
+ing reducido a la mitad (de 24px a 12px) tal como pediste --><table bgcolor=
+=3D'#FFFFFF' cellpadding=3D'0' cellspacing=3D'0' role=3D'presentation' styl=
+e=3D'padding:12px;border-radius:10px 10px 0px 0px;background-color:#FFFFFF;=
+width:100%;min-width:100%;border-width:1px 1px 0px 1px;border-style:solid;b=
+order-color:#E2E6EA;' width=3D'100%'><tr><td align=3D'left' style=3D'paddin=
+g-left:12px;'><img alt=3D'BBVA' data-assetid=3D'875326' height=3D'30' src=
+=3D'https://assets.caasbbva.com/content/dam/caas/peru/net/email/bbva_logo_b=
+lue200x60.png' style=3D'padding:0px;text-align:center;height:30px;width:100=
+px;border:0px;' width=3D'100'></td></tr></table></td></tr></table></td></tr=
+></table></td></tr></table></td></tr><tr><td align=3D'left' class=3D'' vali=
+gn=3D'top'><!-- AQUI:padding superior reducido a la mitad (de 20px a 10px) =
+para dividir el espacio entre logo y 'Hola, Dante' --><table cellpadding=3D=
+'0' cellspacing=3D'0' width=3D'100%' role=3D'presentation' style=3D'backgro=
+und-color:#F7F8F8;min-width:100%; border-top:0px;border-right:1px solid #E2=
+E6EA;border-bottom:1px solid #E2E6EA;border-left:1px solid #E2E6EA;' class=
+=3D'slot-styling'><tr><td style=3D'padding:0px;' class=3D'slot-styling cama=
+rker-inner'><table cellpadding=3D'0' cellspacing=3D'0' width=3D'100%' role=
+=3D'presentation' style=3D'background-color:#FFFFFF;min-width:100%; ' class=
+=3D'stylingblock-content-wrapper'><tr><td style=3D'padding:10px 24px 40px;'=
+ class=3D'stylingblock-content-wrapper camarker-inner'><table align=3D'cent=
+er' border=3D'0' cellpadding=3D'0' cellspacing=3D'0' style=3D'width:100%; m=
+ax-width:100%; '><tr><td colspan=3D'2'><span style=3D'color:#060e46;'>Hola, ANA</span><br> &nbsp;</td></tr><tr><td align=3D'center' style=3D' text-al=
+ign:center;'><p style=3D'line-height:42px;color:rgb(0, 19, 145); font-famil=
+y:Georgia, serif;font-style:normal;font-weight:bold;margin:0px;text-align:l=
+eft;'><span style=3D'color:#060e46;'><span style=3D'font-size:36px;'>Plinea=
+ste S/&nbsp;9.50&nbsp;a Luc&iacute;a Mu&ntilde;oz P</span></span></p></td><t=
+d align=3D'center' style=3D' text-align:center;'> &nbsp;</td></tr></table><=
+/td></tr></table><table cellpadding=3D'0' cellspacing=3D'0' width=3D'100%' =
+role=3D'presentation' style=3D'background-color:#FFFFFF;min-width:100%; ' c=
+lass=3D'stylingblock-content-wrapper'><tr><td style=3D'padding:0px 20px;' c=
+lass=3D'stylingblock-content-wrapper camarker-inner'><table border=3D'0' ce=
+llpadding=3D'0' cellspacing=3D'0' width=3D'100% '><tr><td align=3D'center'>=
+<!-- CONTENEDOR CELESTE REEMPLAZADO:contenido nuevo insertado aqu=C3=AD -->=
+<table role=3D'presentation' cellpadding=3D'0' cellspacing=3D'0' border=3D'=
+0' width=3D'600' style=3D'background:#85c8ff;border-radius:16px;-webkit-bor=
+der-radius:16px;-moz-border-radius:16px;font-family:Arial, Helvetica, sans-=
+serif;color:#001391;'><tr><td style=3D'padding:0px 34px 20px;'><!-- T=C3=AD=
+tulo --><table role=3D'presentation' cellpadding=3D'0' cellspacing=3D'0' bo=
+rder=3D'0' width=3D'100%'><tr><td style=3D'margin:0;padding:24px 0px 24px 0=
+px;text-align:left;'><p style=3D'line-height:42px;color:#060e46;font-family=
+:Georgia, serif;font-style:normal;font-weight:bold;margin:0px;text-align:le=
+ft;font-size:28px;'>Detalles de tu plineo</p></td></tr></table><!-- Conteni=
+do --><table role=3D'presentation' cellpadding=3D'0' cellspacing=3D'0' bord=
+er=3D'0' width=3D'100%' style=3D'font-size:14px;color:#060e46;border-collap=
+se:collapse;'><tr>  </tr><tr><td width=3D'36%' class=3D'detalle-label' styl=
+e=3D'padding:8px 0;vertical-align:top;font-family:Arial, Helvetica, sans-se=
+rif;color:#060e46;'>Tipo de operaci&oacute;n:</td><td class=3D'detalle-valo=
+r' style=3D'padding:px 0;vertical-align:top;font-weight:700;font-family:Ari=
+al, Helvetica, sans-serif;color:#060e46;'>Pago con QR</td></tr><tr><td clas=
+s=3D'detalle-label' style=3D'padding:8px 0;vertical-align:top;font-family:A=
+rial, Helvetica, sans-serif;color:#060e46;'>Destino:</td><td class=3D'detal=
+le-valor' style=3D'padding:px 0;vertical-align:top;font-weight:700;font-fam=
+ily:Arial, Helvetica, sans-serif;color:#060e46;'>Yape</td></tr><tr><td clas=
+s=3D'detalle-label' style=3D'padding:8px 0;vertical-align:top;font-family:A=
+rial, Helvetica, sans-serif;color:#060e46;'>ITF:</td><td class=3D'detalle-v=
+alor' style=3D'padding:px 0;vertical-align:top;font-weight:700;font-family:=
+Arial, Helvetica, sans-serif;color:#060e46;'>S/&nbsp;0.00</td></tr><tr><td =
+class=3D'detalle-label' style=3D'padding:8px 0;vertical-align:top;font-fami=
+ly:Arial, Helvetica, sans-serif;color:#060e46;'>Fecha y hora:</td><td class=
+=3D'detalle-valor' style=3D'padding:8px 0;vertical-align:top;font-weight:70=
+0;font-family:Arial, Helvetica, sans-serif;color:#060e46;'>28 de noviembre,=
+ 2026 15:17</td></tr><tr><td class=3D'detalle-label' style=3D'padding:8px 0=
+;vertical-align:top;font-family:Arial, Helvetica, sans-serif;color:#060e46;=
+'>N&uacute;mero de operaci&oacute;n:</td><td class=3D'detalle-valor' style=
+=3D'padding:8px 0;vertical-align:top;font-weight:700;font-family:Arial, Hel=
+vetica, sans-serif;color:#060e46;'>A1B2C3D4E5F6</td></tr></table></td></tr>=
+</table><!-- FIN CONTENEDOR REEMPLAZADO --><!-- ESPACIO ADICIONAL (24px) pa=
+ra duplicar separaci=C3=B3n con el bloque azul que viene a continuaci=C3=B3=
+n --><table role=3D'presentation' cellpadding=3D'0' cellspacing=3D'0' borde=
+r=3D'0' width=3D'100%'><tr><td height=3D'24' style=3D'line-height:24px;font=
+-size:0;'>&nbsp;</td></tr></table></td></tr></table></td></tr></table></td>=
+</tr><tr><td align=3D'left' class=3D'' valign=3D'top'><table cellpadding=3D=
+'0' cellspacing=3D'0' width=3D'100%' role=3D'presentation' style=3D'backgro=
+und-color:#FFFFFF;min-width:100%; border-top:0px;border-bottom:0px;' class=
+=3D'slot-styling'><tr><td style=3D'padding:0px;' class=3D'slot-styling cama=
+rker-inner'><table cellpadding=3D'0' cellspacing=3D'0' width=3D'100%' role=
+=3D'presentation' style=3D'background-color:#WHITE;min-width:100%; ' class=
+=3D'stylingblock-content-wrapper'><tr><td style=3D'padding:20px 20px 15px;'=
+ class=3D'stylingblock-content-wrapper camarker-inner'><!-- BLUE CONTAINER =
+- FIXED VERSION --><!-- Desktop version --><table cellpadding=3D'0' cellspa=
+cing=3D'0' role=3D'presentation' style=3D'min-width:100%;width:100%;border:=
+2px solid #001391;border-radius:16px;background-color:#001391;' class=3D'bl=
+ue-container mobile-hidden'><tr><td><table cellpadding=3D'0' cellspacing=3D=
+'0' role=3D'presentation' style=3D'width:100%;' class=3D'blue-container-tab=
+le'><tr><!-- IMAGE CELL --><td style=3D'height:124px;width:124px;border-rad=
+ius:100px;background-color:#001391;' valign=3D'middle' class=3D'blue-contai=
+ner-cell blue-container-image'><img alt=3D'Placeholder - 100 x 100 (PNG TRA=
+NSAPARENTE)' class=3D'mobile-center promo-icono' data-assetid=3D'909500' he=
+ight=3D'72' src=3D'https://assets.caasbbva.com/content/dam/caas/peru/net/em=
+ail/phone_spherica148x148.png' style=3D'height:72px;width:72px;display:bloc=
+k;margin:auto;padding:0px;text-align:center;border:0px;' width=3D'72'></td>=
+<!-- TEXT CELL - PROPERLY CENTERED --><td valign=3D'middle' class=3D'blue-c=
+ontainer-cell blue-container-text'><p class=3D'promo-texto' style=3D'margin=
+:0;color:#ffffff;font-size:16px;line-height:20px;text-align:left;'><b>&ique=
+st;Necesitas pagar tus servicios r&aacute;pido y f&aacute;cil?</b><br> Hazl=
+o con Plin BBVA. </p></td></tr></table></td></tr></table><!-- Mobile versio=
+n - CENTERED CONTENT --><table cellpadding=3D'0' cellspacing=3D'0' role=3D'=
+presentation' style=3D'min-width:100%;width:100%;border:2px solid #001391;b=
+order-radius:16px;background-color:#001391;display:none;' class=3D'blue-con=
+tainer-mobile mobile-showBlock'><tr><td class=3D'blue-container-cell-mobile=
+'><table cellpadding=3D'0' cellspacing=3D'0' role=3D'presentation' style=3D=
+'width:100%;'><tr><td class=3D'blue-container-image-mobile'><img alt=3D'Pla=
+ceholder - 100 x 100 (PNG TRANSAPARENTE)' class=3D'promo-icono' data-asseti=
+d=3D'909500' height=3D'72' src=3D'https://assets.caasbbva.com/content/dam/c=
+aas/peru/net/email/phone_spherica148x148.png' style=3D'height:72px;width:72=
+px;display:inline-block;vertical-align:middle;border:0px;' width=3D'72'></t=
+d><td class=3D'blue-container-text-mobile'><p class=3D'promo-texto' style=
+=3D'margin:0;color:#ffffff;font-size:16px;line-height:20px;text-align:cente=
+r;'><b>&iquest;Necesitas pagar tus servicios r&aacute;pido y f&aacute;cil?<=
+/b><br> Hazlo con Plin BBVA. </p></td></tr></table></td></tr></table><!-- E=
+ND BLUE CONTAINER FIX --></td></tr></table><table cellpadding=3D'0' cellspa=
+cing=3D'0' width=3D'100%' role=3D'presentation' style=3D'background-color:#=
+FFFFFF;min-width:100%; ' class=3D'stylingblock-content-wrapper'><tr><td sty=
+le=3D'padding:0px 20px;' class=3D'stylingblock-content-wrapper camarker-inn=
+er'><table align=3D'center' border=3D'0' cellpadding=3D'0' cellspacing=3D'0=
+' style=3D'width:100%; min-width:100%; background-color:#FFFFFF;border-radi=
+us:12px;padding:24px 24px 24px 0px;'><tr><td><table cellpadding=3D'0' cells=
+pacing=3D'0' style=3D'width:100%; min-width:100%;'><tr><td style=3D'line-he=
+ight:100%; font-size:15px;text-align:justify;'><span style=3D'color:#060e46=
+;'><span style=3D'font-family:Arial,Helvetica,sans-serif;'><span style=3D'f=
+ont-size:16px;line-height:21px;'><b>Muchas gracias,</b><br> El equipo de BB=
+VA.</span></span></span></td></tr></table></td></tr></table></td></tr></tab=
+le><table cellpadding=3D'0' cellspacing=3D'0' width=3D'100%' role=3D'presen=
+tation' style=3D'background-color:#WHITE;min-width:100%; ' class=3D'styling=
+block-content-wrapper'><tr><td style=3D'padding:0px;' class=3D'stylingblock=
+-content-wrapper camarker-inner'><div style=3D'text-align:center;'><span st=
+yle=3D'color:#171345;'>Si tienes alguna duda, puedes contactarnos a trav&ea=
+cute;s de:</span><br> &nbsp;</div></td></tr></table><!-- FIXED FOOTER CONTA=
+CT SECTION --><table cellpadding=3D'0' cellspacing=3D'0' width=3D'100%' rol=
+e=3D'presentation' style=3D'background-color:#FFFFFF;min-width:100%; ' clas=
+s=3D'stylingblock-content-wrapper'><tr><td style=3D'padding:0px 20px 10px;'=
+ class=3D'stylingblock-content-wrapper camarker-inner'><!-- Desktop version=
+ --><div class=3D'mobile-hidden' style=3D'text-align:center;'><table border=
+=3D'0' cellpadding=3D'0' cellspacing=3D'0' style=3D'margin:0 auto;width:aut=
+o;'><tr><td style=3D'padding:0 15px;vertical-align:middle;'><img alt=3D'Pho=
+ne' data-assetid=3D'907556' height=3D'24' src=3D'https://assets.caasbbva.co=
+m/content/dam/caas/peru/net/email/ico_phone_blue600x600.png' style=3D'heigh=
+t:24px;width:24px;vertical-align:middle;'><span style=3D'font-family:Arial,=
+ Helvetica, sans-serif;font-size:15px;color:#121212;vertical-align:middle;'=
+>(01) 595 0000</span></td><td style=3D'padding:0 15px;vertical-align:middle=
+;'><img alt=3D'Website' data-assetid=3D'907549' height=3D'24' src=3D'https:=
+//assets.caasbbva.com/content/dam/caas/peru/net/email/ico_web_blue897x898.p=
+ng' style=3D'height:24px;width:24px;vertical-align:middle;'><a href=3D'http=
+s://example.com/pixel.gif"" src=3D"https://example.com/pixel.gif" style=3D"=
+display: none; width: 1px; height: 1px;">
+</body></body></html>

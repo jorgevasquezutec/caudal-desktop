@@ -1,0 +1,58 @@
+.text-field__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.text-field__label {
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-button);
+  color: var(--color-secondary-ink);
+}
+
+.text-field__field {
+  width: 100%;
+  font-family: var(--font-family);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-body);
+  color: var(--color-primary-ink);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-md);
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.text-field__field::placeholder {
+  color: var(--color-muted-ink);
+}
+
+.text-field__field:focus-visible {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px rgba(168, 86, 57, 0.15);
+}
+
+.text-field__field-error {
+  border-color: var(--color-critical-text);
+}
+
+.text-field__field-error:focus-visible {
+  border-color: var(--color-critical-text);
+  box-shadow: 0 0 0 3px rgba(208, 59, 59, 0.15);
+}
+
+.text-field__error {
+  font-size: var(--font-size-caption);
+  color: var(--color-critical-text);
+}
+
+/* El control nativo de macOS ignora el alto y el borde: se dibuja como los demás campos. */
+select.text-field__field {
+  appearance: none;
+  padding-right: var(--spacing-xxl);
+  background:
+    linear-gradient(45deg, transparent 50%, var(--color-secondary-ink) 50%) right 17px center / 5px 5px no-repeat,
+    linear-gradient(135deg, var(--color-secondary-ink) 50%, transparent 50%) right 12px center / 5px 5px no-repeat,
+    var(--color-surface);
+}

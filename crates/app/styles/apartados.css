@@ -1,0 +1,353 @@
+.apartados__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+
+  overflow: hidden;
+}
+
+.apartados__item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-lg);
+  padding: var(--spacing-lg);
+  flex-wrap: wrap;
+}
+
+.apartados__item + .apartados__item {
+  border-top: 1px solid var(--color-border);
+}
+
+.apartados__item-selected {
+  background: var(--color-background);
+}
+
+.apartados__item-off .apartados__item-name,
+.apartados__item-off .apartados__item-line,
+.apartados__item-off .apartados__item-sub {
+  color: var(--color-muted-ink);
+}
+
+.apartados__item-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  min-width: 0;
+  flex: 1 1 22rem;
+}
+
+.apartados__item-name {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  align-self: flex-start;
+  font-family: var(--font-family);
+  font-size: var(--font-size-subtitle);
+  font-weight: var(--font-weight-subtitle);
+  color: var(--color-primary-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.apartados__item-name:hover {
+  color: var(--color-accent);
+}
+
+.apartados__item-name:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.apartados__item-line {
+  margin: 0;
+  font-size: var(--font-size-body);
+  color: var(--color-secondary-ink);
+}
+
+.apartados__item-line strong {
+  color: var(--color-primary-ink);
+  font-weight: var(--font-weight-subtitle);
+}
+
+.apartados__item-sub {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  color: var(--color-muted-ink);
+  max-width: 72ch;
+  line-height: 1.5;
+}
+
+.apartados__item-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+}
+
+.apartados__order {
+  display: flex;
+}
+
+.apartados__arrow {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  font-size: var(--font-size-body);
+  color: var(--color-secondary-ink);
+  cursor: pointer;
+}
+
+.apartados__arrow:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+  color: var(--color-accent);
+}
+
+.apartados__arrow:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.apartados__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  font-size: var(--font-size-caption);
+  color: var(--color-secondary-ink);
+  cursor: pointer;
+}
+
+.apartados__switch input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--color-accent);
+}
+
+.apartados__sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.apartados__years {
+  display: flex;
+  gap: var(--spacing-xs);
+}
+
+.apartados__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.apartados__section h2 {
+  font-size: var(--font-size-subtitle);
+  font-weight: var(--font-weight-subtitle);
+  margin: 0;
+  color: var(--color-primary-ink);
+}
+
+.apartados__month-button {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: var(--font-family);
+  font-size: inherit;
+  color: var(--color-primary-ink);
+  text-transform: capitalize;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+}
+
+.apartados__month-button:hover {
+  text-decoration-color: currentColor;
+}
+
+.apartados__month-button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm, 6px);
+}
+
+.apartados__month-active {
+  color: var(--color-accent);
+  font-weight: var(--font-weight-subtitle);
+  text-decoration-color: currentColor;
+}
+
+.apartados__note {
+  display: block;
+  margin: 0;
+  font-size: var(--font-size-caption);
+  color: var(--color-muted-ink);
+}
+
+.apartados__mark-line {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  flex-wrap: wrap;
+  margin: 0;
+  font-size: var(--font-size-body);
+  color: var(--color-secondary-ink);
+}
+
+.apartados__footnote {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  color: var(--color-muted-ink);
+}
+
+.apartados__link {
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: inherit;
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.apartados__link:focus-visible,
+.apartados__arrow:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.apartados__now {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+  padding: var(--spacing-lg) var(--spacing-xl);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.apartados__now-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-lg) var(--spacing-xl);
+  flex-wrap: wrap;
+}
+
+.apartados__now-row + .apartados__now-row {
+  padding-top: var(--spacing-lg);
+  border-top: 1px solid var(--color-border);
+}
+
+.apartados__now-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  flex: 1 1 320px;
+  min-width: 0;
+  max-width: 62ch;
+}
+
+.apartados__now-statement {
+  margin: 0;
+  font-size: var(--font-size-subtitle);
+  font-weight: var(--font-weight-subtitle);
+  color: var(--color-primary-ink);
+  font-variant-numeric: tabular-nums;
+  text-wrap: balance;
+}
+
+.apartados__now-detail {
+  margin: 0;
+  font-size: var(--font-size-body);
+  color: var(--color-secondary-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* La frase de arriba ya lo dice; la barra lo repite solo para lectores de pantalla. */
+.apartados__now .progress-bar__label {
+  display: none;
+}
+
+.apartados__money-wrap {
+  position: relative;
+}
+
+.apartados__money-prefix {
+  position: absolute;
+  left: var(--spacing-md);
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-muted-ink);
+  pointer-events: none;
+}
+
+.apartados__money-wrap .apartados__money-input {
+  padding-left: 2.75rem;
+}
+
+.apartados__month-chevron {
+  display: inline-block;
+  margin-left: var(--spacing-xs);
+  color: var(--color-muted-ink);
+  transition: transform 0.15s ease;
+}
+
+.apartados__month-button:hover .apartados__month-chevron {
+  color: var(--color-accent);
+}
+
+.apartados__month-active .apartados__month-chevron {
+  color: var(--color-accent);
+  transform: rotate(90deg);
+}
+
+.apartados__switch input[role="switch"] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--color-border);
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.apartados__switch input[role="switch"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--color-surface);
+  transition: transform 0.15s ease;
+}
+
+.apartados__switch input[role="switch"]:checked {
+  background: var(--color-accent);
+}
+
+.apartados__switch input[role="switch"]:checked::after {
+  transform: translateX(14px);
+}
+
+.apartados__switch input[role="switch"]:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}

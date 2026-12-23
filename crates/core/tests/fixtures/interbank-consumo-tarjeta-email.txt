@@ -1,0 +1,10 @@
+<html><body><table>
+<tr><td><p>Ana, realizaste un consumo con tu Tarjeta Interbank Visa Platinum</p></td></tr>
+<tr><td><p>Conoce el detalle:</p></td></tr>
+<tr><td><p>Tarjeta: ****0001</p></td></tr>
+<tr><td><p>Comercio:</p><p>Cine de Prueba</p></td></tr>
+<tr><td><p>Monto:</p><p>S/. 38.00</p></td></tr>
+<tr><td><p>Fecha:</p><p>23/11/2026</p></td></tr>
+<tr><td><p>Hora:</p><p>06:00 PM</p></td></tr>
+<tr><td><p>Si no reconoces esta operación llámanos al 01-0000000</p></td></tr>
+</table></body></html>

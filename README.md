@@ -1,0 +1,125 @@
+# Caudal
+
+Finanzas personales para Perú, en tu computadora. Caudal lee los avisos de tu banco, tus estados de cuenta y tus recibos, y
+arma tus ingresos y gastos. Está escrito por completo en Rust, interfaz incluida.
+
+- **Tus datos son tuyos.** Todo vive en una sola carpeta de tu computadora. No hay cuentas, servidor ni estadísticas de uso.
+- **Con tu propio agente.** Lo que Caudal no sabe leer lo interpreta el agente que ya tienes instalado (Claude Code, Codex o
+  Gemini CLI), con tu sesión y tu plan.
+- **Tú decides.** Los agentes solo proponen movimientos. Nada cuenta hasta que lo apruebas.
+
+## Qué hace
+
+- **Movimientos** en soles y dólares: a mano, desde el correo, desde estados de cuenta en PDF o desde una foto.
+- **Categorías, etiquetas y reglas** que clasifican solas lo que llega.
+- **Resumen** del mes, comparación con meses anteriores y tendencia del año.
+- **Recurrentes, apartados y por cobrar**: lo que se repite, lo que separas de cada ingreso y lo que te deben.
+- **Personas**: a quién le envías y de quién recibes.
+- **Impuestos**: recibos por honorarios, pagos a cuenta de cuarta categoría, vencimientos y deducción adicional de 3 UIT.
+- **Exportar** a CSV y PDF, y copias de seguridad automáticas.
+
+Los montos de impuestos son estimaciones. Confírmalos en SUNAT antes de declarar o pagar.
+
+## Instalar
+
+Necesitas [Rust](https://rustup.rs) 1.89 o posterior y `pdftotext`, el programa que lee los PDF:
+
+| Sistema | Antes de compilar |
+|---|---|
+| macOS | `brew install poppler` |
+| Debian o Ubuntu | `sudo apt install poppler-utils libwebkit2gtk-4.1-dev libxdo-dev libdbus-1-dev` |
+| Windows | Poppler en el `PATH` y WebView2, que ya viene con Windows 11 |
+
+En macOS, este comando deja la app en `target/Caudal.app`:
+
+```sh
+./scripts/empaquetar-mac.sh
+```
+
+En cualquier sistema también puedes abrirla directamente:
+
+```sh
+cargo run --release -p caudal-app
+```
+
+> Todas las pruebas pasan en macOS y en Debian 13. En Windows se han probado la lógica, los agentes y el servidor MCP, pero
+> solo con Wine: nadie ha visto todavía la ventana.
+
+## Tu agente
+
+Instala uno e inicia sesión en él desde tu terminal. Caudal lo encuentra solo; en **Ajustes** eliges cuál usar.
+
+| Agente | Estado |
+|---|---|
+| [Claude Code](https://claude.com/claude-code) | Probado |
+| [Codex](https://developers.openai.com/codex/cli) | Probado |
+| [Gemini CLI](https://geminicli.com) | Google no permite usarlo con cuentas personales gratuitas o de suscripción; necesita una cuenta que sí lo admita |
+
+Caudal abre el programa oficial tal como lo instalaste. Nunca lee ni guarda tus credenciales. Cuando lo abre, el agente queda
+encerrado: sin terminal, sin archivos y sin web, solo con las herramientas de Caudal. **Lo que el agente lee viaja a la empresa
+que lo opera** (Anthropic, OpenAI o Google), con las condiciones de tu cuenta con ella.
+
+### Preguntarle desde tu terminal
+
+Caudal también es un servidor MCP. **Ajustes** te da el comando exacto para agregarlo, parecido a este:
+
+```sh
+claude mcp add caudal -- /Applications/Caudal.app/Contents/MacOS/caudal mcp
+```
+
+Con `caudal mcp --solo-lectura`, el agente consulta tus cuentas pero no abre documentos ni deja propuestas.
+
+## Conectar tu correo
+
+Caudal habla directamente con Gmail u Outlook, así que cada persona usa su propia credencial. Es gratis y se hace una vez:
+[guía paso a paso](docs/conectar-correo.md). Solo pide permiso de lectura.
+
+Sin conectar el correo también puedes arrastrar archivos `.eml`, estados de cuenta y fotos a **Conexiones**.
+
+## Venir de Caudal web
+
+Con un respaldo de PostgreSQL, comprimido o en texto, y Caudal todavía sin movimientos:
+
+```sh
+caudal importar-web respaldo.dump --correo tu@correo.com
+```
+
+Trae movimientos, categorías, reglas, apartados, por cobrar e impuestos. No trae los permisos de correo, que se vuelven a
+conectar, ni los adjuntos, que no están en el respaldo.
+
+## Dónde están tus datos
+
+| Sistema | Carpeta |
+|---|---|
+| macOS | `~/Library/Application Support/Caudal` |
+| Linux | `~/.local/share/Caudal` |
+| Windows | `%APPDATA%\Caudal` |
+
+Con `CAUDAL_DATA_DIR` puedes elegir otra. La base es un archivo SQLite **sin cifrar**: protégela con el cifrado de tu disco
+(FileVault, BitLocker o LUKS). Los permisos de correo y la clave de tus estados de cuenta no están ahí, sino en el llavero de tu
+sistema.
+
+## Desarrollo
+
+| Carpeta | Qué contiene |
+|---|---|
+| `crates/core` | Base de datos, cálculos y lectores de cada banco |
+| `crates/net` | Correo, tipo de cambio y llavero |
+| `crates/agents` | Cómo se abre y se encierra a cada agente |
+| `crates/mcp` | Las herramientas que ven los agentes |
+| `crates/app` | La ventana, con [Dioxus](https://dioxuslabs.com) |
+| `crates/e2e` | Pruebas que manejan la app real |
+
+```sh
+cargo test --workspace --exclude caudal-e2e   # lógica
+cargo test -p caudal-e2e                      # abre la app y la usa (macOS y Linux)
+cargo test -p caudal-net llavero_real -- --ignored   # guarda y borra un dato en tu llavero
+cargo clippy --workspace --all-targets
+```
+
+Salvo esa última, las pruebas no usan tu llavero. Ninguna sale a internet y todas trabajan en carpetas temporales. En Linux sin
+pantalla, corre las e2e con `dbus-run-session -- xvfb-run -a cargo test -p caudal-e2e`.
+
+## Licencia
+
+[GPL-3.0 o posterior](LICENSE). Caudal no está afiliado a ningún banco, a SUNAT, a Anthropic, a OpenAI ni a Google.

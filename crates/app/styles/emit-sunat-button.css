@@ -1,0 +1,37 @@
+/* Los datos del recibo, uno por fila, para copiarlos al formulario de SOL. */
+.emit-sunat-button__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+}
+
+.emit-sunat-button__data {
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.emit-sunat-button__row {
+  display: grid;
+  grid-template-columns: 130px 1fr auto;
+  align-items: baseline;
+  gap: var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-md);
+  font-size: var(--font-size-body);
+}
+
+.emit-sunat-button__row + .emit-sunat-button__row {
+  border-top: 1px solid var(--color-border);
+}
+
+.emit-sunat-button__row dt {
+  font-size: var(--font-size-caption);
+  color: var(--color-secondary-ink);
+}
+
+.emit-sunat-button__row dd {
+  margin: 0;
+  color: var(--color-primary-ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}

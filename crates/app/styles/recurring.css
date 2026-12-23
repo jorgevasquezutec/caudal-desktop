@@ -1,0 +1,122 @@
+.recurring__page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xl);
+}
+
+.recurring__page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-lg);
+  flex-wrap: wrap;
+  min-height: 44px;
+}
+
+.recurring__page-head h1 {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-title);
+  margin: 0;
+  color: var(--color-primary-ink);
+}
+
+.recurring__lead {
+  font-size: var(--font-size-body);
+  color: var(--color-secondary-ink);
+  max-width: 640px;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.recurring__income {
+  color: var(--color-success-text);
+  font-weight: 600;
+}
+
+.recurring__expense {
+  color: var(--color-primary-ink);
+  font-weight: 600;
+}
+
+.recurring__badge {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 2px var(--spacing-sm);
+  border-radius: 999px;
+}
+
+.recurring__badge-active {
+  background: color-mix(in srgb, var(--color-success-text) 14%, transparent);
+  color: var(--color-success-text);
+}
+
+.recurring__badge-ended {
+  background: var(--color-background);
+  color: var(--color-muted-ink);
+  border: 1px solid var(--color-border);
+}
+
+.recurring__row-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  margin-left: calc(-1 * var(--spacing-xs));
+}
+
+.recurring__link {
+  appearance: none;
+  background: none;
+  border: none;
+  font-family: var(--font-family);
+
+  color: var(--color-secondary-ink);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-button);
+  cursor: pointer;
+  padding: var(--spacing-xs);
+}
+
+.recurring__link:hover {
+  text-decoration: underline;
+}
+
+.recurring__delete-link {
+  appearance: none;
+  background: none;
+  border: none;
+  font-family: var(--font-family);
+  color: var(--color-critical-text);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-button);
+  cursor: pointer;
+  padding: var(--spacing-xs);
+}
+
+.recurring__delete-link:hover {
+  text-decoration: underline;
+}
+
+.recurring__totals {
+  margin: 0;
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  color: var(--color-primary-ink);
+}
+
+.recurring__nowrap {
+  white-space: nowrap;
+}
+
+.recurring__generated {
+  display: block;
+  font-size: var(--font-size-caption);
+  color: var(--color-muted-ink);
+}
+
+/* Ocho columnas: con el espacio normal no caben las acciones. */
+.recurring__page .table__table th,
+.recurring__page .table__table td {
+  padding-inline: var(--spacing-md);
+}

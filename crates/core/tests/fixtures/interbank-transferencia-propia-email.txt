@@ -1,0 +1,9 @@
+<html><body><table>
+<tr><td><p>Hola ANA, te</p><p>enviamos tu</p><p>Constancia de transferencia</p></td></tr>
+<tr><td><p>Código de operación</p></td><td><p>00000001</p></td></tr>
+<tr><td><p>Fecha y hora</p></td><td><p>28 Nov 2026</p><p>7:58 AM</p></td></tr>
+<tr><td><p>Cuenta cargo</p></td><td><p>Súper Tasa</p><p>Soles</p><p>100 0000000002</p></td></tr>
+<tr><td><p>Cuenta destino</p></td><td><p>Ahorro Sueldo</p><p>Soles</p><p>1000000000001</p></td></tr>
+<tr><td><p>Moneda y monto</p></td><td><p>S/</p><p>1,400.00</p></td></tr>
+<tr><td><p>Realiza más operaciones como esta de manera rápida y simple desde Interbank APP</p></td></tr>
+</table></body></html>

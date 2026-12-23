@@ -1,0 +1,283 @@
+use super::*;
+use crate::dates::{from_iso, parse_date, Period};
+use crate::models::MovementKind::Expense;
+use crate::money::{Cents, Percent};
+use crate::services::movements::{self, Filter, NewMovement};
+use crate::services::{allocations, categories, names, proposals, receivables, recurring, rhe, rules, tags, taxes};
+use serde_json::{json, Value};
+
+fn db() -> Db {
+    Db::in_memory().unwrap().with_clock(|| from_iso("2026-07-15T17:00:00Z").unwrap())
+}
+
+/// Como llega del agente: el nombre de la operación y sus argumentos en JSON.
+fn change(op: &str, args: Value) -> Change {
+    serde_json::from_value(json!({"op": op, "args": args})).unwrap_or_else(|e| panic!("{op}: {e}"))
+}
+
+/// Todo lo guardado, salvo la lista de cambios.
+fn dump(db: &Db) -> Vec<String> {
+    let mut st = db
+        .conn
+        .prepare("select name from sqlite_schema where type = 'table' and name <> 'chat_changes' order by name")
+        .unwrap();
+    let tables: Vec<String> = st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    let mut out = vec![];
+    for t in tables {
+        let mut st = db.conn.prepare(&format!("select * from {t}")).unwrap();
+        let n = st.column_count();
+        let rows = st
+            .query_map([], |r| Ok((0..n).map(|i| format!("{:?}", r.get_ref_unwrap(i))).collect::<Vec<_>>().join("|")))
+            .unwrap();
+        let mut rows: Vec<String> = rows.map(|r| format!("{t}: {}", r.unwrap())).collect();
+        rows.sort();
+        out.extend(rows);
+    }
+    out
+}
+
+/// Pide, confirma y deshace: ensayar no cambia nada, y deshacer lo deja idéntico.
+fn round_trip(db: &Db, op: &str, args: Value) -> Effect {
+    let turn = crate::db::new_id();
+    let before = dump(db);
+    let entry = propose(db, &turn, change(op, args.clone())).unwrap_or_else(|e| panic!("{op} {args}: {e}"));
+    assert_eq!(dump(db), before, "ensayar {op} no debe cambiar nada");
+    assert_eq!(confirm(db, &turn).unwrap(), 1);
+    assert_ne!(dump(db), before, "{op} {args} no cambió nada");
+    let done = of_turn(db, &turn).unwrap().remove(0);
+    assert_eq!((done.status, &done.effect), (ChangeStatus::Done, &entry.effect), "se hizo lo que se mostró");
+    undo(db, &turn).unwrap_or_else(|e| panic!("deshacer {op} {args}: {e}"));
+    assert_eq!(dump(db), before, "deshacer {op} {args}");
+    entry.effect
+}
+
+fn category(db: &Db, name: &str, kind: crate::models::MovementKind) -> String {
+    names::category_id(db, name, Some(kind)).unwrap()
+}
+
+/// Una base con algo de todo.
+fn full() -> (Db, String, String) {
+    let db = db();
+    let food = category(&db, "Comida", Expense);
+    let trip = tags::create(&db, "Viaje").unwrap().id;
+    rules::create(&db, "tambo", Some(&food), &[]).unwrap();
+    let taxi = movements::create(&db, NewMovement {
+        counterparty: Some("Taxi Nube".into()),
+        tag_ids: vec![trip],
+        ..NewMovement::expense(Cents(2_000))
+    })
+    .unwrap();
+    let paid = movements::create(&db, NewMovement { counterparty: Some("Juan Pérez".into()), ..NewMovement::income(Cents(30_000)) }).unwrap();
+    let day = parse_date("2026-07-30").unwrap();
+    let owed = receivables::create(&db, &receivables::Input::new("Juan Pérez", vec![(day, Cents(50_000)), (day, Cents(50_000))])).unwrap();
+    receivables::link_payment(&db, &owed.id, &paid.id, None).unwrap();
+    receivables::create(&db, &receivables::Input::new("Rosa Díaz", vec![(day, Cents(20_000))])).unwrap();
+    recurring::create(&db, &recurring::Input {
+        kind: Expense,
+        amount: Cents(150_000),
+        currency: crate::money::Currency::Pen,
+        counterparty: Some("Alquiler".into()),
+        note: None,
+        category_id: None,
+        day_of_month: 5,
+        start_period: Period::parse("2026-05").unwrap(),
+    })
+    .unwrap();
+    let mut saving = allocations::Allocation::draft("Ahorro", Period::parse("2026-01").unwrap());
+    saving.percent = Percent(1_000);
+    allocations::create(&db, &saving).unwrap();
+    allocations::create(&db, &allocations::Allocation::draft("Diezmo", Period::parse("2026-01").unwrap())).unwrap();
+    rhe::create_draft(&db, &rhe::NewDraft {
+        client_doc_type: rhe::DocType::SinDocumento,
+        client_doc_number: None,
+        client_name: "Talleres Norte".into(),
+        description: "Diseño web".into(),
+        gross_amount: Cents(200_000),
+        withholding: false,
+        occurred_at: Some(db.now()),
+        category_id: None,
+        paid: true,
+    })
+    .unwrap();
+    proposals::propose(&db, None, None, vec![(
+        proposals::Payload::Rule { keyword: "uber".into(), category_id: category(&db, "Transporte", Expense) },
+        None,
+    )])
+    .unwrap();
+    (db, taxi.id, paid.id)
+}
+
+#[test]
+fn cada_operacion_se_ensaya_se_hace_y_se_deshace_sin_dejar_rastro() {
+    let (db, taxi, paid) = full();
+    let t = |op: &str, args: Value| round_trip(&db, op, args);
+
+    let e = t("create_movement", json!({"kind": "expense", "amount": 25.5, "counterparty": "Tambo", "provider": "Yape", "tags": ["viaje"]}));
+    assert_eq!(e.title, "Registrar gasto de S/ 25.50");
+    assert!(e.lines.contains(&"Categoría: Comida".to_owned()), "la regla ya se aplicó en el ensayo: {e:?}");
+    let e = t("create_movement", json!({"kind": "income", "amount": "1,500.00", "currency": "USD", "date": "2026-07-01", "fxRate": 3.7}));
+    assert_eq!(e.title, "Registrar ingreso de US$ 1,500.00");
+    let e = t("edit_movements", json!({"ids": [taxi], "amount": 30, "category": "transporte", "note": "Aeropuerto", "removeTags": ["viaje"], "date": "2026-07-14"}));
+    assert_eq!(e.title, "Cambiar S/ 20.00 · Taxi Nube · 15 jul 2026");
+    assert!(e.lines.contains(&"Monto: S/ 20.00 → S/ 30.00".to_owned()), "{e:?}");
+    t("edit_movements", json!({"ids": [taxi, paid], "excluded": true, "addTags": ["Viaje"], "reviewed": false}));
+    let e = t("delete_movements", json!({"ids": [taxi, paid]}));
+    assert!(e.careful && e.warning.unwrap().contains("por cobrar"));
+    t("inbox", json!({"action": "aprobar_propuestas"}));
+    t("inbox", json!({"action": "rechazar_propuestas"}));
+
+    t("category", json!({"action": "crear", "name": "Mascotas", "kind": "expense", "deduction": "alquiler"}));
+    t("category", json!({"action": "editar", "name": "Comida", "newName": "Alimentación", "deduction": "restaurantes_hoteles"}));
+    let e = t("category", json!({"action": "eliminar", "name": "Comida"}));
+    assert!(e.careful && e.lines[0].contains("1 regla"), "{e:?}");
+    t("tag", json!({"action": "crear", "name": "Casa"}));
+    t("tag", json!({"action": "editar", "name": "Viaje", "newName": "Viajes"}));
+    t("tag", json!({"action": "eliminar", "name": "Viaje"}));
+    let e = t("rule", json!({"action": "crear", "keyword": "taxi", "category": "Transporte", "applyToExisting": true}));
+    assert!(e.lines.iter().any(|l| l.contains("1 movimiento")), "{e:?}");
+    t("rule", json!({"action": "editar", "keyword": "tambo", "category": "Otros", "kind": "expense"}));
+    t("rule", json!({"action": "eliminar", "keyword": "tambo"}));
+
+    let e = t("recurring", json!({"action": "crear", "kind": "expense", "amount": 40, "counterparty": "Netflix", "dayOfMonth": 1, "startPeriod": "2026-06"}));
+    assert!(e.lines.contains(&"Crea ya 2 movimientos desde junio 2026".to_owned()), "{e:?}");
+    t("recurring", json!({"action": "editar", "which": "alquiler", "amount": 1600}));
+    t("recurring", json!({"action": "terminar", "which": "alquiler"}));
+    t("recurring", json!({"action": "eliminar", "which": "alquiler"}));
+
+    let e = t("receivable", json!({"action": "crear", "counterparty": "Luis", "amount": 100, "date": "2026-08-01"}));
+    assert_eq!(e.title, "Anotar que Luis te debe S/ 100.00");
+    t("receivable", json!({"action": "editar", "which": "rosa", "amount": 250}));
+    let e = t("receivable", json!({"action": "registrar_cobro", "which": "juan", "amount": 200, "provider": "Yape"}));
+    assert!(e.lines.contains(&"Falta cobrar: S/ 500.00".to_owned()), "{e:?}");
+    t("receivable", json!({"action": "desvincular_cobro", "which": "juan"}));
+    t("receivable", json!({"action": "posponer_cuota", "which": "juan", "date": "2026-08-20"}));
+    t("receivable", json!({"action": "cerrar", "which": "rosa"}));
+    t("receivable", json!({"action": "eliminar", "which": "juan"}));
+
+    t("allocation", json!({"action": "crear", "name": "Viajes", "percent": 5, "paymentCategories": ["Entretenimiento"]}));
+    let e = t("allocation", json!({"action": "editar", "name": "ahorro", "percent": 15, "position": 2}));
+    assert_eq!(e.lines, ["Porcentaje: 10 % → 15 %", "Lugar en la lista: 2"]);
+    t("allocation", json!({"action": "marcar", "name": "Ahorro", "amount": 80}));
+    t("allocation", json!({"action": "eliminar", "name": "Ahorro"}));
+
+    t("tax", json!({"action": "marcar_pagado", "period": "2026-06", "amount": 160}));
+    t("tax", json!({"action": "ruc", "ruc": "10123456789"}));
+    t("tax", json!({"action": "suspension", "date": "2026-02-01"}));
+    t("tax", json!({"action": "uit", "year": 2027, "amount": 5600}));
+    t("tax", json!({"action": "comercio_deducible", "merchant": "La Mar", "concept": "restaurantes_hoteles"}));
+
+    t("receipt", json!({"action": "crear", "clientName": "Imprenta", "description": "Soporte", "grossAmount": 1000, "withholding": true}));
+    t("receipt", json!({"action": "marcar_emitido", "which": "talleres", "number": "E001-9"}));
+    t("receipt", json!({"action": "descartar", "which": "talleres"}));
+    t("person", json!({"action": "juntar", "name": "Juan Pérez", "other": "Talleres Norte"}));
+    t("own_accounts", json!({"ownNames": ["Ana María Pérez"], "destinations": [{"from": "BCP", "to": "Interbank"}]}));
+}
+
+#[test]
+fn un_pago_de_impuestos_que_ya_estaba_vuelve_a_como_estaba() {
+    let db = db();
+    let june = Period::parse("2026-06").unwrap();
+    taxes::mark_paid(&db, june, Some(Cents(100)), None).unwrap();
+    round_trip(&db, "tax", json!({"action": "marcar_pagado", "period": "2026-06", "amount": 160}));
+    round_trip(&db, "tax", json!({"action": "desmarcar_pagado", "period": "2026-06"}));
+}
+
+#[test]
+fn varios_cambios_de_una_respuesta_van_juntos_y_en_orden() {
+    let db = db();
+    let ask = |op: &str, args: Value| propose(&db, "t", change(op, args));
+    // El segundo se apoya en el primero, que todavía no existe.
+    ask("category", json!({"action": "crear", "name": "Mascotas", "kind": "expense"})).unwrap();
+    let e = ask("create_movement", json!({"kind": "expense", "amount": 40, "category": "Mascotas"})).unwrap();
+    assert!(e.effect.lines.contains(&"Categoría: Mascotas".to_owned()));
+    assert!(ask("create_movement", json!({"kind": "expense", "amount": 40, "category": "Mascotas"})).is_err(), "repetido");
+    let extra = ask("create_movement", json!({"kind": "expense", "amount": 99})).unwrap();
+    cancel(&db, "t", Some(&extra.id)).unwrap();
+    assert_eq!(movements::count(&db, &Filter::default()).unwrap(), 0);
+    assert_eq!(confirm(&db, "t").unwrap(), 2);
+    assert_eq!(confirm(&db, "t").unwrap(), 0, "confirmar dos veces no repite");
+    assert_eq!(movements::list(&db, &Filter::default()).unwrap()[0].amount, Cents(4_000));
+    assert_eq!(recent(&db, 5).unwrap(), ["t"]);
+    assert_eq!(undo(&db, "t").unwrap(), 2);
+    assert!(undo(&db, "t").is_err());
+    assert_eq!((movements::count(&db, &Filter::default()).unwrap(), categories::list(&db).unwrap().len()), (0, 8));
+}
+
+#[test]
+fn si_uno_falla_al_confirmar_no_se_hace_ninguno() {
+    let db = db();
+    let m = movements::create(&db, NewMovement::expense(Cents(1))).unwrap();
+    propose(&db, "t", change("create_movement", json!({"kind": "expense", "amount": 5}))).unwrap();
+    propose(&db, "t", change("delete_movements", json!({"ids": [m.id]}))).unwrap();
+    movements::delete(&db, &m.id).unwrap();
+    assert!(confirm(&db, "t").is_err());
+    assert_eq!(movements::count(&db, &Filter::default()).unwrap(), 0);
+    assert_eq!(pending(&db, "t").unwrap().len(), 2, "sigue ahí para corregirlo o cancelarlo");
+    // Tras el fallo no quedan disparadores: se puede volver a confirmar otra cosa.
+    round_trip(&db, "tag", json!({"action": "crear", "name": "Casa"}));
+}
+
+#[test]
+fn no_deshace_encima_de_una_correccion_posterior() {
+    let db = db();
+    propose(&db, "t", change("create_movement", json!({"kind": "expense", "amount": 5}))).unwrap();
+    confirm(&db, "t").unwrap();
+    let m = movements::list(&db, &Filter::default()).unwrap().remove(0);
+    movements::update(&db, &m.id, movements::Patch { amount: Some(Cents(900)), ..Default::default() }).unwrap();
+    assert!(undo(&db, "t").unwrap_err().to_string().contains("cambió después"));
+    assert_eq!(movements::get(&db, &m.id).unwrap().amount, Cents(900));
+}
+
+#[test]
+fn lo_que_no_se_puede_hacer_se_dice_al_pedirlo() {
+    let db = db();
+    let ask = |op: &str, args: Value| propose(&db, "t", change(op, args)).unwrap_err().to_string();
+    assert!(ask("create_movement", json!({"kind": "expense", "amount": 5, "category": "Comidas"})).contains("Opciones: Comida"));
+    assert!(ask("create_movement", json!({"kind": "expense", "amount": 5, "date": "2026-07-20"})).contains("todavía no llega"));
+    assert!(ask("edit_movements", json!({"ids": []})).contains("ids"));
+    assert!(ask("receivable", json!({"action": "registrar_cobro", "which": "Pedro"})).contains("ni ningún otro"));
+    assert!(ask("recurring", json!({"action": "crear", "kind": "expense", "amount": 5, "counterparty": "x"})).contains("dayOfMonth"));
+    assert!(pending(&db, "t").unwrap().is_empty());
+    // Un nombre de dato que no existe no se pierde en silencio, ni una coma decimal pasa por miles.
+    let bad = |args: Value| serde_json::from_value::<Change>(json!({"op": "create_movement", "args": args})).is_err();
+    assert!(bad(json!({"kind": "expense", "amount": 5, "fecha": "2026-07-01"})));
+    assert!(bad(json!({"kind": "expense", "amount": "12,50"})));
+}
+
+#[test]
+fn borrar_y_cambiar_muchos_siempre_se_pregunta() {
+    let db = db();
+    let ids: Vec<_> = (0..=MANY).map(|i| movements::create(&db, NewMovement::expense(Cents(1 + i as i64))).unwrap().id).collect();
+    let careful = |op: &str, args: Value| propose(&db, "t", change(op, args)).unwrap().effect.careful;
+    assert!(careful("delete_movements", json!({"ids": [ids[0]]})));
+    assert!(!careful("edit_movements", json!({"ids": ids[1..MANY].to_vec(), "excluded": true})));
+    assert!(careful("edit_movements", json!({"ids": ids[1..].to_vec(), "note": "x"})));
+    assert!(!careful("create_movement", json!({"kind": "expense", "amount": 5})));
+}
+
+#[test]
+fn lo_que_quedo_sin_confirmar_no_sobrevive_a_otra_sesion() {
+    let db = db();
+    propose(&db, "t", change("create_movement", json!({"kind": "expense", "amount": 5}))).unwrap();
+    tidy(&db).unwrap();
+    assert_eq!(confirm(&db, "t").unwrap(), 0);
+    assert_eq!(of_turn(&db, "t").unwrap()[0].status, ChangeStatus::Canceled);
+}
+
+#[test]
+fn un_registro_manipulado_no_toca_la_base() {
+    let db = db();
+    propose(&db, "t", change("create_movement", json!({"kind": "expense", "amount": 5}))).unwrap();
+    confirm(&db, "t").unwrap();
+    let before = dump(&db);
+    for bad in [
+        json!([{"table": "movements; drop table tags", "before": null, "after": {"id": "x"}}]),
+        json!([{"table": "movements", "before": null, "after": {"id\" is ? or 1 = 1 --": "x"}}]),
+        json!([{"table": "movements", "before": null, "after": {}}]),
+        json!([{"table": "sqlite_schema", "before": null, "after": {"name": "tags"}}]),
+    ] {
+        db.conn.execute("update chat_changes set undo = ?1", [bad.to_string()]).unwrap();
+        assert!(undo(&db, "t").is_err(), "{bad}");
+        assert_eq!(dump(&db), before);
+    }
+}

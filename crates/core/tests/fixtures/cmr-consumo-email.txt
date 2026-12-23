@@ -1,0 +1,7 @@
+<td height="237" width="691"><p style="margin:0;padding:0;border:0;font-family:'Trebuchet MS', Arial, Helvetica, sans-serif;font-size: 23px;color:#ababab;text-align:left;">Realizado por: Ana Torres<br/>
+Tarjeta:  400000******0000<br/>
+Fecha: 18-julio-2026<br/>
+Hora: 19:39<br/>
+Comercio: E S Prueba            Lima          Pe<br/>
+Monto: S/ 31.64 <br/>
+N&uacute;mero de operaci&oacute;n: 100000000000</p></td>

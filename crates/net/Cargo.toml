@@ -1,0 +1,26 @@
+[package]
+name = "caudal-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+caudal-core = { path = "../core" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+base64 = "0.23"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+encoding_rs = "0.8"
+keyring = "4"
+# La serie 1.x de mail-parser pide Rust 1.98 y el proyecto declara 1.89.
+mail-parser = { version = "0.11", features = ["full_encoding"] }
+rand = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
+sha2 = "0.11"
+url = { version = "2", features = ["serde"] }
+
+[dev-dependencies]
+tempfile = "3"
+wiremock = "0.6"
