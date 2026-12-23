@@ -1,12 +1,13 @@
 # Caudal
 
 Finanzas personales para Perú, en tu computadora. Caudal lee los avisos de tu banco, tus estados de cuenta y tus recibos, y
-arma tus ingresos y gastos. Está escrito por completo en Rust, interfaz incluida.
+arma tus ingresos y gastos. Está escrito en Rust, interfaz incluida; de otros lenguajes solo usa dos bibliotecas: SQLite, en C, y
+whisper.cpp, en C++, para escribir lo que dices.
 
 - **Tus datos son tuyos.** Todo vive en una sola carpeta de tu computadora. No hay cuentas, servidor ni estadísticas de uso.
 - **Con tu propio agente.** Lo que Caudal no sabe leer lo interpreta el agente que ya tienes instalado (Claude Code, Codex o
-  Gemini CLI), con tu sesión y tu plan.
-- **Tú decides.** Los agentes solo proponen movimientos. Nada cuenta hasta que lo apruebas.
+  Gemini CLI), con tu sesión y tu plan, o un modelo de Ollama que corre en tu computadora.
+- **Tú decides.** Los agentes solo proponen. Nada cambia en tus cuentas hasta que lo confirmas, y se puede deshacer.
 
 ## Qué hace
 
@@ -15,6 +16,7 @@ arma tus ingresos y gastos. Está escrito por completo en Rust, interfaz incluid
 - **Resumen** del mes, comparación con meses anteriores y tendencia del año.
 - **Recurrentes, apartados y por cobrar**: lo que se repite, lo que separas de cada ingreso y lo que te deben.
 - **Personas**: a quién le envías y de quién recibes.
+- **Asistente**: pregúntale por tus cuentas o pídele cambios, escribiendo o hablando: registrar un pago, corregirlo, borrarlo.
 - **Impuestos**: recibos por honorarios, pagos a cuenta de cuarta categoría, vencimientos y deducción adicional de 3 UIT.
 - **Exportar** a CSV y PDF, y copias de seguridad automáticas.
 
@@ -22,13 +24,13 @@ Los montos de impuestos son estimaciones. Confírmalos en SUNAT antes de declara
 
 ## Instalar
 
-Necesitas [Rust](https://rustup.rs) 1.89 o posterior y `pdftotext`, el programa que lee los PDF:
+Necesitas [Rust](https://rustup.rs) 1.89 o posterior, CMake y Clang (para la voz) y `pdftotext`, el programa que lee los PDF:
 
 | Sistema | Antes de compilar |
 |---|---|
-| macOS | `brew install poppler` |
-| Debian o Ubuntu | `sudo apt install poppler-utils libwebkit2gtk-4.1-dev libxdo-dev libdbus-1-dev` |
-| Windows | Poppler en el `PATH` y WebView2, que ya viene con Windows 11 |
+| macOS | `xcode-select --install` y `brew install cmake poppler` |
+| Debian o Ubuntu | `sudo apt install build-essential cmake libclang-dev poppler-utils libwebkit2gtk-4.1-dev libxdo-dev libdbus-1-dev libasound2-dev` |
+| Windows | CMake, LLVM y Poppler en el `PATH`, y WebView2, que ya viene con Windows 11 |
 
 En macOS, este comando deja la app en `target/Caudal.app`:
 
@@ -42,22 +44,40 @@ En cualquier sistema también puedes abrirla directamente:
 cargo run --release -p caudal-app
 ```
 
-> Todas las pruebas pasan en macOS y en Debian 13. En Windows se han probado la lógica, los agentes y el servidor MCP, pero
-> solo con Wine: nadie ha visto todavía la ventana.
+> Las pruebas de esta versión pasan en Ubuntu 22.04. La anterior, sin voz, también se probó en macOS y Debian 13. En Windows solo
+> se probaron, con Wine, la lógica, los agentes y el servidor MCP: nadie ha visto todavía la ventana.
 
 ## Tu agente
 
-Instala uno e inicia sesión en él desde tu terminal. Caudal lo encuentra solo; en **Ajustes** eliges cuál usar.
+Instala uno y, si pide cuenta, inicia sesión en él desde tu terminal. Caudal lo encuentra solo; en **Ajustes** eliges cuál usar.
 
 | Agente | Estado |
 |---|---|
 | [Claude Code](https://claude.com/claude-code) | Probado |
 | [Codex](https://developers.openai.com/codex/cli) | Probado |
 | [Gemini CLI](https://geminicli.com) | Google no permite usarlo con cuentas personales gratuitas o de suscripción; necesita una cuenta que sí lo admita |
+| [Ollama](https://ollama.com) | Probado con `qwen3.5:9b-q4_K_M`. Aparecen los modelos que ya descargaste y saben usar herramientas |
 
 Caudal abre el programa oficial tal como lo instalaste. Nunca lee ni guarda tus credenciales. Cuando lo abre, el agente queda
 encerrado: sin terminal, sin archivos y sin web, solo con las herramientas de Caudal. **Lo que el agente lee viaja a la empresa
-que lo opera** (Anthropic, OpenAI o Google), con las condiciones de tu cuenta con ella.
+que lo opera** (Anthropic, OpenAI o Google), con las condiciones de tu cuenta con ella. Con Ollama no sale de tu computadora.
+
+Un modelo local pide varios GB de memoria libre, y uno chico se equivoca más: revisa con cuidado lo que propone. Si Ollama está
+en otra máquina tuya, ábrele un túnel y Caudal lo encontrará como si fuera local; con `CAUDAL_OLLAMA` puedes indicar otra dirección:
+
+```sh
+ssh -N -L 11434:127.0.0.1:11434 mi-servidor
+```
+
+### Pedirle cambios
+
+En **Asistente** puedes escribir o decir «gasté 25 soles en taxi», «eso fue ayer» o «borra el pago del gimnasio». El agente no
+toca tus cuentas: deja una tarjeta con lo que cambiaría, y tú confirmas con un clic o respondiendo «sí». Después puedes deshacerlo.
+
+### Hablarle
+
+La primera vez, Caudal te ofrece descargar un modelo de voz de 190 MB; si ya tienes instalado el programa `whisper`, usa ese. Lo
+que dices se convierte en texto en tu computadora: el audio no se envía ni se guarda.
 
 ### Preguntarle desde tu terminal
 
@@ -106,6 +126,7 @@ sistema.
 | `crates/core` | Base de datos, cálculos y lectores de cada banco |
 | `crates/net` | Correo, tipo de cambio y llavero |
 | `crates/agents` | Cómo se abre y se encierra a cada agente |
+| `crates/voice` | El micrófono y el paso de voz a texto |
 | `crates/mcp` | Las herramientas que ven los agentes |
 | `crates/app` | La ventana, con [Dioxus](https://dioxuslabs.com) |
 | `crates/e2e` | Pruebas que manejan la app real |
@@ -115,6 +136,7 @@ cargo test --workspace --exclude caudal-e2e   # lógica
 cargo test -p caudal-e2e                      # abre la app y la usa (macOS y Linux)
 cargo test -p caudal-net llavero_real -- --ignored   # guarda y borra un dato en tu llavero
 cargo clippy --workspace --all-targets
+CAUDAL_E2E_RELEASE=1 cargo run --release -p caudal-e2e --example muchos   # tiempos con 50 000 movimientos
 ```
 
 Salvo esa última, las pruebas no usan tu llavero. Ninguna sale a internet y todas trabajan en carpetas temporales. En Linux sin

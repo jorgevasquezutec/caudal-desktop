@@ -130,6 +130,8 @@ Si tu correo es del trabajo o de la universidad, puede que el administrador teng
 
 - Solo pide permiso de **lectura**: no puede enviar, borrar ni modificar correos.
 - El permiso y el secreto se guardan en el llavero de tu sistema, no en un archivo a la vista.
+- Un correo que se hace pasar por tu banco no se registra solo: Caudal mira si Gmail u Outlook pudieron comprobar al remitente
+  y, si no, lo deja aparte con un aviso.
 - Puedes retirar el permiso cuando quieras desde tu [cuenta de Google](https://myaccount.google.com/connections) o tu
   [cuenta de Microsoft](https://account.live.com/consent/Manage). Con un correo de trabajo o estudios, consulta a tu
   administrador.

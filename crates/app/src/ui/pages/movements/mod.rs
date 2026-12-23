@@ -94,8 +94,6 @@ pub fn Movements(query: MovementsQuery) -> Element {
     let current = app.read(|db| Ok(Period::of_date(db.today())))?;
     let range = query.range.unwrap_or(Range::Month(current));
     let filter = filter_of(&query, current);
-    let items = app.read(|db| movements::list(db, &filter))?;
-    let summary = app.read(|db| reports::summary(db, &filter))?;
     let all_categories = app.read(categories::list)?;
     let all_tags = app.read(tags::list)?;
 
@@ -112,6 +110,11 @@ pub fn Movements(query: MovementsQuery) -> Element {
         shown.set(PAGE);
         selected.set(HashSet::new());
     }
+
+    // Uno más de los que se muestran, para saber si hay más.
+    let mut items = app.read(|db| movements::list(db, &Filter { limit: Some(shown() + 1), ..filter.clone() }))?;
+    let more = items.len() > shown();
+    items.truncate(shown());
 
     let set = {
         let query = query.clone();
@@ -137,11 +140,7 @@ pub fn Movements(query: MovementsQuery) -> Element {
         Ok(movements::default_date(viewed, db.today()))
     })?;
     let detail = open().and_then(|id| items.iter().find(|m| m.id == id).cloned());
-    let totals: Vec<(Currency, Cents, Cents)> =
-        summary.currencies.iter().map(|(c, s)| (*c, s.income.total, s.expense.total)).collect();
-    let many = totals.len() > 1;
     let picked: Vec<Movement> = items.iter().filter(|m| selected.read().contains(&m.id)).cloned().collect();
-    let more = items.len() > shown();
     let empty = if narrowed {
         "Ningún movimiento con estos filtros."
     } else if range == Range::All {
@@ -221,23 +220,13 @@ pub fn Movements(query: MovementsQuery) -> Element {
                 button { r#type: "button", class: "movements__clear-month", onclick: move |_| clear_month(Range::All), "Ver todos los meses" }
             }
             filters::Filters { query: query.clone(), range, categories: all_categories.clone(), tags: all_tags.clone() }
-            if !totals.is_empty() {
-                div { class: "movements__summary-list",
-                    for (i, (currency, income, expense)) in totals.into_iter().enumerate() {
-                        MonthSummary { key: "{currency.code()}", currency, income, expense, secondary: i > 0, show_currency: many,
-                            // Son del mes entero: con filtros no hablarían de lo que se ve.
-                            if let (0, false, Some(period)) = (i, narrowed, month) {
-                                AllocationsSummary { period, currency }
-                            }
-                        }
-                    }
-                }
-            }
+            // Los apartados son del mes entero: con filtros no hablarían de lo que se ve.
+            Totals { filter: filter.clone(), month: month.filter(|_| !narrowed) }
             if narrowed {
                 Trend { query: query.clone(), active: month, end: month.unwrap_or(current), onpick: move |p| pick_month(Range::Month(p)) }
             }
             table::Table {
-                items: items.iter().take(shown()).cloned().collect::<Vec<_>>(),
+                items,
                 categories: all_categories.clone(),
                 selected,
                 offer,
@@ -263,6 +252,35 @@ pub fn Movements(query: MovementsQuery) -> Element {
         }
         if adding() {
             AddMovement { date: default_date, onclose: move |_| adding.set(false) }
+        }
+    }
+}
+
+/// Lo que suma todo lo filtrado, se vea o no. Va aparte para no volver a sumar
+/// cada vez que se abre o se marca una fila.
+#[component]
+fn Totals(filter: Filter, month: Option<Period>) -> Element {
+    let app = use_app();
+    let summary = app.read(|db| reports::summary(db, &filter))?;
+    if summary.currencies.is_empty() {
+        return rsx! {};
+    }
+    let many = summary.currencies.len() > 1;
+    rsx! {
+        div { class: "movements__summary-list",
+            for (i, (currency, s)) in summary.currencies.into_iter().enumerate() {
+                MonthSummary {
+                    key: "{currency.code()}",
+                    currency,
+                    income: s.income.total,
+                    expense: s.expense.total,
+                    secondary: i > 0,
+                    show_currency: many,
+                    if let (0, Some(period)) = (i, month) {
+                        AllocationsSummary { period, currency }
+                    }
+                }
+            }
         }
     }
 }

@@ -31,14 +31,17 @@ pub fn binary() -> &'static Path {
     static BUILT: OnceLock<PathBuf> = OnceLock::new();
     BUILT.get_or_init(|| {
         let target = std::env::var_os("CARGO_TARGET_DIR").map_or(root().join("target"), Into::into).join("e2e");
+        // Para medir tiempos: compilada como la que se distribuye.
+        let release = std::env::var_os("CAUDAL_E2E_RELEASE").is_some();
         let ok = Command::new(env!("CARGO"))
             .args(["build", "--quiet", "-p", "caudal-app", "--features", "e2e", "--target-dir"])
             .arg(&target)
+            .args(release.then_some("--release"))
             .current_dir(root())
             .status()
             .expect("cargo build");
         assert!(ok.success(), "no compiló la app para e2e");
-        target.join("debug/caudal")
+        target.join(if release { "release/caudal" } else { "debug/caudal" })
     })
 }
 

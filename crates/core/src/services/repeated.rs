@@ -137,12 +137,8 @@ mod tests {
     use crate::services::movements::{Filter, NewMovement};
     use crate::services::{categories, recurring};
 
-    fn db(now: &'static str) -> Db {
-        // Cada prueba fija su fecha: el reloj es una función, no un valor.
-        match now {
-            "03" => Db::in_memory().unwrap().with_clock(|| from_iso("2026-07-03T17:00:00Z").unwrap()),
-            _ => Db::in_memory().unwrap().with_clock(|| from_iso("2026-07-20T17:00:00Z").unwrap()),
-        }
+    fn db() -> Db {
+        Db::in_memory().unwrap().with_clock(|| from_iso("2026-07-20T17:00:00Z").unwrap())
     }
     fn at(day: u32) -> chrono::DateTime<chrono::Utc> {
         from_iso(&format!("2026-07-{day:02}T15:30:00Z")).unwrap()
@@ -187,7 +183,7 @@ mod tests {
     #[test]
     fn el_recurrente_y_su_aviso_del_banco_son_uno_en_cualquier_orden() {
         // Primero el recurrente, después el correo.
-        let late = db("20");
+        let late = db();
         let r = monthly(&late, 4_490, "Netflix", 5);
         let kept = bank(&late, 4_490, "NETFLIX.COM", 7);
         let list = all(&late);
@@ -199,7 +195,7 @@ mod tests {
         assert_eq!(all(&late).len(), 1, "no lo vuelve a crear");
 
         // El banco cobró antes del día previsto.
-        let early = db("20");
+        let early = db();
         bank(&early, 4_490, "NETFLIX.COM", 3);
         monthly(&early, 4_490, "Netflix", 5);
         let list = all(&early);
@@ -208,7 +204,7 @@ mod tests {
 
     #[test]
     fn lo_dudoso_no_se_junta_solo() {
-        let db = db("20");
+        let db = db();
         monthly(&db, 150_000, "Alquiler", 1);
         let transfer = bank(&db, 150_000, "JUAN PEREZ", 2);
         // Otro monto, otra fecha u otro mes no son el mismo.
@@ -224,7 +220,7 @@ mod tests {
 
     #[test]
     fn lo_anotado_a_mano_se_ofrece_pero_decide_la_persona() {
-        let db = db("20");
+        let db = db();
         let mine = |day| {
             let new = NewMovement { counterparty: Some("Taxi".into()), occurred_at: Some(at(day)), ..NewMovement::expense(Cents(2_500)) };
             movements::create(&db, new).unwrap()
